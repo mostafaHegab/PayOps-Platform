@@ -79,7 +79,7 @@ pnpm build                    # nx run-many -t build
 pnpm lint                     # nx run-many -t lint
 pnpm test                     # unit tests (spec files live in __tests__/ folders)
 pnpm test:integration         # integration tests (needs the Compose stack)
-pnpm nx affected -t lint test # only projects changed vs main
+pnpm nx affected -t lint test # only projects changed vs dev (nx.json defaultBase)
 # git pre-push hook (Husky, scripts/pre-push.mjs): lints root scripts, then runs
 # `nx affected -t lint test` for the commits being pushed. Bypass once: git push --no-verify
 
@@ -98,7 +98,7 @@ helm upgrade --install payops infra/helm/payops -f infra/helm/payops/values-dev.
 - **Money is an integer in minor units** (`amount_minor`, e.g. halalas or cents) with an explicit currency. Never use floating point for money.
 - **The ledger is append-only.** Postings are never updated or deleted. Every transaction's postings sum to zero.
 - **Balances are derived** from postings (or from a read model built from them), not edited directly.
-- **Webhooks are at-least-once.** Deduplicate on `(provider, provider_event_id)`. Processing must be idempotent.
+- **Webhooks are at-least-once.** Deduplicate on `(provider, event_id)`. Processing must be idempotent. Webhook signatures never expire (ADR 0001), so deduplication records are permanent (never purged) and transaction status never moves backwards.
 - **Every money-moving API requires an `Idempotency-Key`.** Same key + same body returns the original result; same key + different body returns 422.
 - **Events are published through the outbox** in the same transaction as the state change. Consumers deduplicate with an inbox table.
 - **Every outbound call has a timeout.** Retries are capped and use exponential backoff with full jitter.
@@ -130,6 +130,9 @@ helm upgrade --install payops infra/helm/payops -f infra/helm/payops/values-dev.
 src/
   main.ts, app.module.ts, swagger.ts
   config/                      app-wide setup (env validation), not a feature module
+  common/                      cross-cutting pieces used by all modules
+    interceptors/              e.g. TimeoutInterceptor (global, via APP_INTERCEPTOR)
+    http/                      http.Server timeouts, TimedExpressAdapter
   modules/<name>/
     <name>.module.ts
     <name>.controller.ts
@@ -171,7 +174,7 @@ src/
 
 Full PRDs live in `docs/prd/`. Summary:
 
-- **PRD 1 — Webhook & Ledger Service (Weeks 1–5):** signed webhook ingestion (HMAC + 5-minute timestamp window), raw event storage, RabbitMQ, ledger worker with retries and DLQ, replay endpoint, observability, CI/CD, Cloud Run. Targets: ingest p95 < 200 ms; zero lost events when pods are killed.
+- **PRD 1 — Webhook & Ledger Service (Weeks 1–5):** signed webhook ingestion (HMAC-SHA256 over signed body fields, no timestamp window; see `docs/adr/0001-webhook-signature-scheme.md`), raw event storage, RabbitMQ, ledger worker with retries and DLQ, replay endpoint, observability, CI/CD, Cloud Run. Targets: ingest p95 < 200 ms; zero lost events when pods are killed.
 - **PRD 2 — Ops Console (Weeks 6–9, extended in 15–28):** webhooks table and detail drawer, replay, ledger view, live SSE stream, health panel; later Copilot chat with streaming, citations, approval cards, feedback.
 - **PRD 3 — Wallet Transfers (Weeks 12–14):** wallets, idempotent transfers, cross-currency saga with compensation, outbox/inbox, mock FX and bank providers, circuit breakers, load shedding, rate limiting, caching. Target: 100 concurrent transfers with zero negative balances.
 - **PRD 4 — AI Copilot (Weeks 10–11, 15–28):** policy Q&A with hybrid search and citations, safe Text-to-SQL, investigation tools, approvals for write actions, MCP server, guardrails, evals in CI, cost and latency telemetry. Targets: Recall@5 ≥ 0.85, faithfulness ≥ 0.90, zero cross-tenant leakage.

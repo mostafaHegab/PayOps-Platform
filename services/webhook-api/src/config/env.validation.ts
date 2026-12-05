@@ -2,7 +2,16 @@
 // must not depend on being imported after Nest (e.g. in unit tests).
 import 'reflect-metadata';
 import { plainToInstance } from 'class-transformer';
-import { IsEnum, IsInt, IsString, Max, Min, MinLength, validateSync } from 'class-validator';
+import {
+  IsEnum,
+  IsInt,
+  IsOptional,
+  IsString,
+  Max,
+  Min,
+  MinLength,
+  validateSync,
+} from 'class-validator';
 
 /** Which deployment this is. Drives our own config (URLs, feature flags, log levels). */
 export enum AppEnv {
@@ -52,6 +61,39 @@ export class EnvironmentVariables {
   @IsString()
   @MinLength(16)
   WEBHOOK_SIGNING_SECRET!: string;
+
+  /** Old secret, still accepted during a rotation (docs/adr/0001). Unset normally. */
+  @IsOptional()
+  @IsString()
+  @MinLength(16)
+  WEBHOOK_SIGNING_SECRET_PREVIOUS?: string;
+
+  /**
+   * Max time our code (guards excluded, handler included) may take before we answer 503.
+   * Well above the 200 ms ingest target, well below providers' own delivery timeout, so a
+   * stuck dependency fails fast and the provider retries instead of timing out on us.
+   */
+  @IsInt()
+  @Min(1)
+  HANDLER_TIMEOUT_MS: number = 5_000;
+
+  /** Node http.Server: max time to receive the request headers (slowloris protection). */
+  @IsInt()
+  @Min(1)
+  HTTP_HEADERS_TIMEOUT_MS: number = 10_000;
+
+  /** Node http.Server: max time to receive the entire request, headers + body. */
+  @IsInt()
+  @Min(1)
+  HTTP_REQUEST_TIMEOUT_MS: number = 15_000;
+
+  /**
+   * Node http.Server: how long an idle keep-alive connection stays open. Must be longer
+   * than the load balancer's idle timeout, or the LB may reuse a socket we just closed (502).
+   */
+  @IsInt()
+  @Min(1)
+  HTTP_KEEP_ALIVE_TIMEOUT_MS: number = 65_000;
 }
 
 /** Fail fast at boot if the environment is misconfigured. */
@@ -68,6 +110,11 @@ export function validateEnv(config: Record<string, unknown>): EnvironmentVariabl
     problems.push(
       ` - NODE_ENV must be 'production' when APP_ENV is '${validated.APP_ENV}' (got '${validated.NODE_ENV}')`,
     );
+  }
+
+  // Node rejects a headers timeout longer than the whole-request timeout.
+  if (validated.HTTP_HEADERS_TIMEOUT_MS > validated.HTTP_REQUEST_TIMEOUT_MS) {
+    problems.push(' - HTTP_HEADERS_TIMEOUT_MS must be <= HTTP_REQUEST_TIMEOUT_MS');
   }
 
   if (problems.length > 0) {

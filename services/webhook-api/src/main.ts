@@ -3,12 +3,20 @@ import { ConfigService } from '@nestjs/config';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Logger } from 'nestjs-pino';
 import { AppModule } from './app.module';
+import { applyHttpServerTimeouts } from './common/http/http-server-timeouts';
+import { TimedExpressAdapter } from './common/http/timed-express-adapter';
 import type { AppEnv } from './config/env.validation';
 import { SWAGGER_PATH, isSwaggerEnabled, setupSwagger } from './swagger';
 
 async function bootstrap(): Promise<void> {
   // bufferLogs: hold boot logs until the Pino logger is ready so everything is JSON.
-  const app = await NestFactory.create<NestExpressApplication>(AppModule, { bufferLogs: true });
+  // TimedExpressAdapter: same as Nest's, but the HTTP server enforces timeouts every 1 s
+  // instead of every 30 s (see http-server-timeouts.ts).
+  const app = await NestFactory.create<NestExpressApplication>(
+    AppModule,
+    new TimedExpressAdapter(),
+    { bufferLogs: true },
+  );
   app.useLogger(app.get(Logger));
   // Don't advertise the framework in every response.
   app.disable('x-powered-by');
@@ -21,6 +29,13 @@ async function bootstrap(): Promise<void> {
   if (docsEnabled) {
     setupSwagger(app);
   }
+
+  // Set before listen() so every connection gets them.
+  applyHttpServerTimeouts(app.getHttpServer(), {
+    headersTimeoutMs: config.getOrThrow<number>('HTTP_HEADERS_TIMEOUT_MS'),
+    requestTimeoutMs: config.getOrThrow<number>('HTTP_REQUEST_TIMEOUT_MS'),
+    keepAliveTimeoutMs: config.getOrThrow<number>('HTTP_KEEP_ALIVE_TIMEOUT_MS'),
+  });
 
   const port = config.getOrThrow<number>('PORT');
   await app.listen(port);

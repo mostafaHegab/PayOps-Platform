@@ -33,6 +33,7 @@ export function setupSwagger(app: INestApplication): void {
     .setVersion(readVersion())
     .addTag('webhooks', 'Inbound payment-provider events')
     .addTag('health', 'Liveness and readiness probes')
+    .addTag('metrics', 'Prometheus scrape endpoint')
     .build();
 
   const document = SwaggerModule.createDocument(app, config);
