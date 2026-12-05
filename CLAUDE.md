@@ -79,7 +79,7 @@ pnpm build                    # nx run-many -t build
 pnpm lint                     # nx run-many -t lint
 pnpm test                     # unit tests (spec files live in __tests__/ folders)
 pnpm test:integration         # integration tests (needs the Compose stack)
-pnpm nx affected -t lint test # only projects changed vs main
+pnpm nx affected -t lint test # only projects changed vs dev (nx.json defaultBase)
 # git pre-push hook (Husky, scripts/pre-push.mjs): lints root scripts, then runs
 # `nx affected -t lint test` for the commits being pushed. Bypass once: git push --no-verify
 
