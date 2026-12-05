@@ -8,6 +8,7 @@ node_modules/
 dist/
 coverage/
 *.log
+*.tsbuildinfo
 
 # Python
 __pycache__/
@@ -17,10 +18,16 @@ __pycache__/
 .ruff_cache/
 
 # Editors / OS
-.vscode/
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
 .idea/
 .DS_Store
 Thumbs.db
 
 # Claude Code local settings
 .claude/settings.local.json
+
+# Nx
+.nx/cache/
+.nx/workspace-data/
