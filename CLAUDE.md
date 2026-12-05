@@ -41,6 +41,7 @@ These are the concepts I am learning. Guide me with questions, hints, and review
 - When you write code, explain the non-obvious lines briefly so I can defend them in an interview.
 - If a request conflicts with the rules in this file, say so before doing it.
 - Prefer small, reviewable changes over large rewrites.
+- Keep `README.md` up to date. When a change affects anything it describes (component status, setup steps, commands, endpoints and their responses, repository layout, branch workflow), update it in the same change. Describe only what exists on the branch; mark future work as planned.
 
 ## Repository layout
 
