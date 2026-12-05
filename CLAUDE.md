@@ -130,6 +130,9 @@ helm upgrade --install payops infra/helm/payops -f infra/helm/payops/values-dev.
 src/
   main.ts, app.module.ts, swagger.ts
   config/                      app-wide setup (env validation), not a feature module
+  common/                      cross-cutting pieces used by all modules
+    interceptors/              e.g. TimeoutInterceptor (global, via APP_INTERCEPTOR)
+    http/                      http.Server timeouts, TimedExpressAdapter
   modules/<name>/
     <name>.module.ts
     <name>.controller.ts
