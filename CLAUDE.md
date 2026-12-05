@@ -58,7 +58,7 @@ scripts/                  Seed data, load tests, drills
 
 ## Tech stack
 
-- **Backend:** Node.js, TypeScript (strict), NestJS, PostgreSQL, RabbitMQ, Redis
+- **Backend:** Node.js 26, TypeScript 6 (strict), NestJS, PostgreSQL, RabbitMQ, Redis
 - **Frontend:** React, TypeScript, Vite, TanStack Query, React Router, shadcn/ui, Tailwind
 - **AI service:** Python 3.12+, uv, FastAPI, Pydantic v2, pgvector, httpx, pytest, ruff, mypy
 - **Infra:** Docker, Docker Compose, Kubernetes (kind locally), Helm, GitHub Actions, GCP (Cloud Run, Cloud SQL, Secret Manager, Pub/Sub)
@@ -68,11 +68,26 @@ scripts/                  Seed data, load tests, drills
 
 > Fill these in as the project grows. Keep them accurate.
 
+Node 26 LTS, pnpm workspaces, Nx (package-based) for task running and caching.
+
 ```bash
+pnpm install                  # install all workspace deps
 docker compose up -d          # start the full local stack
-npm run lint                  # lint TypeScript services
-npm test                      # unit tests
-npm run test:integration      # integration tests (needs the Compose stack)
+pnpm start:dev                # all services in watch mode
+pnpm start                    # build, then run all services from dist
+pnpm build                    # nx run-many -t build
+pnpm lint                     # nx run-many -t lint
+pnpm test                     # unit tests (spec files live in __tests__/ folders)
+pnpm test:integration         # integration tests (needs the Compose stack)
+pnpm nx affected -t lint test # only projects changed vs main
+# git pre-push hook (Husky, scripts/pre-push.mjs): lints root scripts, then runs
+# `nx affected -t lint test` for the commits being pushed. Bypass once: git push --no-verify
+
+# start/start:dev/build/lint/test/test:integration take project names as plain args
+# (scripts/nx-run.mjs). The @payops/ scope is optional; unknown names fail; flags pass to Nx.
+pnpm test webhook-api
+pnpm lint webhook-api ledger-worker
+pnpm start:dev webhook-api
 uv run pytest                 # AI service tests (from services/ai-copilot)
 uv run ruff check . && uv run mypy .
 helm upgrade --install payops infra/helm/payops -f infra/helm/payops/values-dev.yaml
@@ -108,6 +123,37 @@ helm upgrade --install payops infra/helm/payops -f infra/helm/payops/values-dev.
 - Every service exposes `/healthz`, `/readyz`, and `/metrics`.
 - Database changes go through migrations that are backward compatible (expand, then contract).
 - Commit messages: imperative mood, one logical change per commit.
+
+### NestJS service layout
+
+```
+src/
+  main.ts, app.module.ts, swagger.ts
+  config/                      app-wide setup (env validation), not a feature module
+  modules/<name>/
+    <name>.module.ts
+    <name>.controller.ts
+    docs/
+      <endpoint>.docs.ts               one file per endpoint (e.g. healthz.docs.ts)
+      common.docs.ts                   controller-level docs (tags) and anything shared
+      index.ts
+    dto/
+      <endpoint>.dto.ts                DTOs used by only that endpoint (e.g. receive-webhook.dto.ts)
+      common.dto.ts                    DTOs shared by more than one endpoint
+      index.ts
+    __tests__/*.spec.ts                unit tests for this module
+```
+
+- Feature modules live in `src/modules/<name>/`.
+- `docs/` and `dto/` are split per endpoint: `<endpoint>.docs.ts` / `<endpoint>.dto.ts`, named after the handler's route or action (kebab-case). Anything used by more than one endpoint, or by the controller as a whole, goes in `common.docs.ts` / `common.dto.ts`. Don't create empty per-endpoint files; add one when the endpoint gets something of its own.
+- Swagger decorators live in `docs/`, composed with `applyDecorators`. Controllers never import `@nestjs/swagger`; they use one docs decorator per class/endpoint.
+- Docs functions are named `Api<Thing>Docs` (e.g. `ApiHealthzDocs`, `ApiWebhooksControllerDocs`).
+- Behaviour decorators (`@Get`, `@HttpCode`, guards, pipes) stay in the controller; only documentation moves to `docs/`.
+- Every `docs/` and `dto/` folder has an `index.ts`; import via the folder (`./dto`, `../dto`). Never import through a `modules/`-level barrel (causes circular imports).
+- Response shapes are DTO classes with `@ApiProperty`, used as both the return type and the documented schema.
+- Unit tests live in `__tests__/` next to the code they test, named `*.spec.ts`.
+- Swagger UI (`/docs`) is served only when `APP_ENV` is `local`, `development`, or `staging`.
+- `APP_ENV` (`local | development | staging | pre-production | production`) selects the deployment; `NODE_ENV` (`development | production | test`) is the Node runtime mode and must be `production` in staging, pre-production, and production.
 
 ## Testing
 

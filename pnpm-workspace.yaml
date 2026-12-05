@@ -1,0 +1,8 @@
+packages:
+  - services/*
+  - apps/*
+allowBuilds:
+  '@parcel/watcher': true
+  nx: true
+  # Install-time telemetry pulled in by swagger-ui-dist; not needed for anything.
+  '@scarf/scarf': false
