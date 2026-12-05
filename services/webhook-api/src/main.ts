@@ -1,0 +1,37 @@
+import { NestFactory } from '@nestjs/core';
+import { ConfigService } from '@nestjs/config';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import { Logger } from 'nestjs-pino';
+import { AppModule } from './app.module';
+import type { AppEnv } from './config/env.validation';
+import { SWAGGER_PATH, isSwaggerEnabled, setupSwagger } from './swagger';
+
+async function bootstrap(): Promise<void> {
+  // bufferLogs: hold boot logs until the Pino logger is ready so everything is JSON.
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { bufferLogs: true });
+  app.useLogger(app.get(Logger));
+  // Don't advertise the framework in every response.
+  app.disable('x-powered-by');
+  // Run onModuleDestroy / close the server on SIGTERM so Kubernetes can drain the pod.
+  app.enableShutdownHooks();
+
+  const config = app.get(ConfigService);
+  const appEnv = config.getOrThrow<AppEnv>('APP_ENV');
+  const docsEnabled = isSwaggerEnabled(appEnv);
+  if (docsEnabled) {
+    setupSwagger(app);
+  }
+
+  const port = config.getOrThrow<number>('PORT');
+  await app.listen(port);
+
+  // The server binds all interfaces; localhost is the address that's useful to click locally.
+  const baseUrl = `http://localhost:${port}`;
+  const logger = app.get(Logger);
+  logger.log(`API listening on ${baseUrl} (APP_ENV=${appEnv})`, 'Bootstrap');
+  if (docsEnabled) {
+    logger.log(`Swagger docs at ${baseUrl}/${SWAGGER_PATH}`, 'Bootstrap');
+  }
+}
+
+void bootstrap();
