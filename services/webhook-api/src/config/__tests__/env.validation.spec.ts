@@ -59,6 +59,37 @@ describe('validateEnv', () => {
     expect(message).not.toContain('short-s3cret');
   });
 
+  describe('previous signing secret (rotation)', () => {
+    it('is optional', () => {
+      expect(
+        validateEnv({ WEBHOOK_SIGNING_SECRET: SECRET }).WEBHOOK_SIGNING_SECRET_PREVIOUS,
+      ).toBeUndefined();
+    });
+
+    it('is accepted when long enough', () => {
+      const previous = 'previous-secret-0123456789';
+      const env = validateEnv({
+        WEBHOOK_SIGNING_SECRET: SECRET,
+        WEBHOOK_SIGNING_SECRET_PREVIOUS: previous,
+      });
+      expect(env.WEBHOOK_SIGNING_SECRET_PREVIOUS).toBe(previous);
+    });
+
+    it('rejects a short value without echoing it', () => {
+      let message = '';
+      try {
+        validateEnv({
+          WEBHOOK_SIGNING_SECRET: SECRET,
+          WEBHOOK_SIGNING_SECRET_PREVIOUS: 'old-s3cret',
+        });
+      } catch (error) {
+        message = (error as Error).message;
+      }
+      expect(message).toMatch(/WEBHOOK_SIGNING_SECRET_PREVIOUS/);
+      expect(message).not.toContain('old-s3cret');
+    });
+  });
+
   describe('timeouts', () => {
     it('defaults to 5 s handler, 10 s headers, 15 s request, 65 s keep-alive', () => {
       const env = validateEnv({ WEBHOOK_SIGNING_SECRET: SECRET });

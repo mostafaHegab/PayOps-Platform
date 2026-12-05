@@ -1,18 +1,40 @@
 import { applyDecorators } from '@nestjs/common';
-import { ApiAcceptedResponse, ApiBody, ApiOperation, ApiParam } from '@nestjs/swagger';
-import { WebhookAcceptedDto } from '../dto';
+import {
+  ApiAcceptedResponse,
+  ApiBadRequestResponse,
+  ApiBody,
+  ApiHeader,
+  ApiOperation,
+  ApiParam,
+  ApiServiceUnavailableResponse,
+  ApiUnauthorizedResponse,
+} from '@nestjs/swagger';
+import { ReceiveWebhookDto, WebhookAcceptedDto } from '../dto';
 
-// TODO(you): once signature verification exists, document its headers and the 401 response here.
 export const ApiReceiveWebhookDocs = (): MethodDecorator =>
   applyDecorators(
     ApiOperation({
       summary: 'Receive a provider webhook',
-      description: 'Accepts the event for asynchronous processing. Delivery is at-least-once.',
+      description:
+        'Accepts a signed payment event for asynchronous processing. Delivery is at-least-once; ' +
+        'retries reuse `event_id`. Signature scheme: `docs/adr/0001-webhook-signature-scheme.md`.',
     }),
     ApiParam({ name: 'provider', description: 'Payment provider identifier', example: 'mockpay' }),
-    // Provider payloads differ, so the body is documented as an open JSON object.
-    ApiBody({
-      schema: { type: 'object', additionalProperties: true, example: { id: 'evt_123' } },
+    ApiHeader({
+      name: 'X-Payment-Signature',
+      required: true,
+      description:
+        'Hex HMAC-SHA256 of "merchant_id:transaction_id:operation:status:amount_minor:currency:' +
+        'merchant_order_id:event_id". Signed values may not contain ":".',
+      example: 'a7132561eec7df82efd1ee8c92512a2ad103d7ce47f7fe04b463a2161d8cf9ae',
     }),
+    ApiBody({ type: ReceiveWebhookDto }),
     ApiAcceptedResponse({ type: WebhookAcceptedDto }),
+    ApiBadRequestResponse({ description: 'Signature valid, but the body failed validation.' }),
+    ApiUnauthorizedResponse({
+      description: 'Missing, malformed or wrong signature (the same response for every case).',
+    }),
+    ApiServiceUnavailableResponse({
+      description: 'Processing exceeded the server time limit (HANDLER_TIMEOUT_MS). Retry later.',
+    }),
   );

@@ -2,7 +2,16 @@
 // must not depend on being imported after Nest (e.g. in unit tests).
 import 'reflect-metadata';
 import { plainToInstance } from 'class-transformer';
-import { IsEnum, IsInt, IsString, Max, Min, MinLength, validateSync } from 'class-validator';
+import {
+  IsEnum,
+  IsInt,
+  IsOptional,
+  IsString,
+  Max,
+  Min,
+  MinLength,
+  validateSync,
+} from 'class-validator';
 
 /** Which deployment this is. Drives our own config (URLs, feature flags, log levels). */
 export enum AppEnv {
@@ -52,6 +61,12 @@ export class EnvironmentVariables {
   @IsString()
   @MinLength(16)
   WEBHOOK_SIGNING_SECRET!: string;
+
+  /** Old secret, still accepted during a rotation (docs/adr/0001). Unset normally. */
+  @IsOptional()
+  @IsString()
+  @MinLength(16)
+  WEBHOOK_SIGNING_SECRET_PREVIOUS?: string;
 
   /**
    * Max time our code (guards excluded, handler included) may take before we answer 503.
