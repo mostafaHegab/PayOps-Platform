@@ -1,0 +1,105 @@
+# PayOps Platform
+
+A simulated payments-operations platform for a FinTech company. It receives signed webhooks
+from payment providers, records money movement in a double-entry ledger, moves money between
+wallets, gives operations staff a web console, and adds an AI Copilot that answers policy
+questions, investigates failures, and takes actions only with human approval.
+
+It is a learning project, built in phases over a 32-week roadmap. All data is synthetic.
+
+## Status
+
+**Phase 1: DevOps for Backend Engineers (weeks 1–5).** In progress.
+
+| Component                    | Path                      | Status                                                       |
+| ---------------------------- | ------------------------- | ------------------------------------------------------------ |
+| Webhook API (NestJS)         | `services/webhook-api/`   | Signed ingestion, request timeouts, health, metrics, Swagger |
+| Ledger worker (NestJS)       | `services/ledger-worker/` | Planned (Phase 1)                                            |
+| Ops console (React)          | `apps/ops-console/`       | Planned (Phase 2)                                            |
+| AI Copilot (Python, FastAPI) | `services/ai-copilot/`    | Planned (Phase 3)                                            |
+| Wallet service (NestJS)      | `services/wallet/`        | Planned (Phase 4)                                            |
+
+## Tech stack
+
+- **Backend:** Node.js 26, TypeScript (strict), NestJS, PostgreSQL, RabbitMQ, Redis
+- **Frontend:** React, TypeScript, Vite, TanStack Query, shadcn/ui, Tailwind
+- **AI service:** Python 3.12+, FastAPI, Pydantic v2, pgvector
+- **Infra:** Docker, Kubernetes (kind), Helm, GitHub Actions, GCP
+- **Observability:** Pino JSON logs, OpenTelemetry, Prometheus, Grafana
+- **Monorepo:** pnpm workspaces, Nx
+
+## Getting started
+
+Requirements: Node.js 26 (see `.nvmrc`) and pnpm 12.
+
+```bash
+pnpm install
+cp services/webhook-api/.env.example services/webhook-api/.env   # synthetic values only
+pnpm start:dev webhook-api
+```
+
+The API listens on `http://localhost:3000`. Swagger UI is at `http://localhost:3000/docs` when
+`APP_ENV` is `local`, `development` or `staging`.
+
+## Commands
+
+Run from the repository root. Project names are plain arguments (the `@payops/` scope is
+optional); with no names, the command runs for every project.
+
+```bash
+pnpm start:dev [project...]   # watch mode
+pnpm start [project...]       # build, then run from dist
+pnpm build [project...]
+pnpm lint [project...]
+pnpm test [project...]        # unit tests (__tests__/*.spec.ts)
+pnpm nx affected -t lint test # only projects changed vs dev
+```
+
+A Husky pre-push hook lints and tests the projects affected by the commits being pushed.
+
+## Webhook API
+
+`POST /webhooks/:provider` accepts a payment event signed with HMAC-SHA256 in the
+`X-Payment-Signature` header. The signature covers selected body fields joined with `:`; see
+[ADR 0001](docs/adr/0001-webhook-signature-scheme.md) for the scheme and a test vector.
+
+| Response | When                                                                     |
+| -------- | ------------------------------------------------------------------------ |
+| `202`    | Signature valid and body valid                                           |
+| `401`    | Signature missing, malformed or wrong (same body in every case)          |
+| `400`    | Signature valid, body invalid (for example, a currency other than `USD`) |
+| `503`    | Processing exceeded `HANDLER_TIMEOUT_MS`                                 |
+
+Every service also exposes `/healthz`, `/readyz` and `/metrics` (Prometheus).
+
+## Domain rules
+
+- Money is an integer in minor units with an explicit currency; never floating point.
+- The ledger is append-only, and every transaction's postings sum to zero.
+- Webhooks are delivered at least once; processing is idempotent and deduplicated on
+  `(provider, event_id)`.
+- Every money-moving API requires an `Idempotency-Key`.
+- Every query on tenant data filters by `tenant_id`.
+
+## Repository layout
+
+```
+services/webhook-api/   Webhook ingestion API
+services/ledger-worker/ Queue consumer, ledger postings      (planned)
+apps/ops-console/       Ops console and Copilot UI           (planned)
+services/ai-copilot/    AI Copilot and MCP server            (planned)
+services/wallet/        Wallets and transfers                (planned)
+evals/                  Golden datasets and eval runner      (planned)
+infra/helm/             Helm chart                           (planned)
+docs/adr/               Architecture decision records
+scripts/                Monorepo tooling, seed data, load tests
+```
+
+## Contributing workflow
+
+- Feature branches open pull requests into `dev` and are squash-merged.
+- Promotions go `dev` → `staging` → `pre-prod` → `main` with merge commits.
+- All of these branches are protected and need one approval.
+
+Architecture decisions live in [`docs/adr/`](docs/adr/). Project conventions for contributors
+and AI assistants are in [`CLAUDE.md`](CLAUDE.md).
