@@ -6,7 +6,12 @@
 //   pnpm lint webhook-api ledger-worker --skip-nx-cache   (flags pass through to Nx)
 //
 // Unlike `nx run-many -p <typo>` (which runs nothing and exits 0), an unknown name fails.
-import { spawn, execFileSync } from 'node:child_process';
+//
+// Long-running targets (start, start:dev) bypass Nx and run through `pnpm --filter`:
+// Nx runs tasks in its own pseudo-terminal, so Ctrl+C never reaches them, and on Windows
+// killing Nx's direct child leaves `nest start --watch` and the app orphaned on the port.
+// Under pnpm every process shares this console and receives Ctrl+C itself.
+import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 
 const SCOPE = '@payops/';
@@ -21,9 +26,12 @@ if (!target) {
   process.exit(2);
 }
 
+const LONG_RUNNING = new Set(['start', 'start:dev']);
+
 const names = rest.filter((arg) => !arg.startsWith('-'));
 const flags = rest.filter((arg) => arg.startsWith('-'));
 const nxArgs = ['run-many', '-t', target, ...flags];
+let projects = [];
 
 if (names.length > 0) {
   const known = JSON.parse(
@@ -38,9 +46,53 @@ if (names.length > 0) {
     console.error(`Known projects: ${known.map((p) => p.replace(SCOPE, '')).join(', ')}`);
     process.exit(1);
   }
+  projects = resolved;
   nxArgs.push('-p', resolved.join(','));
 }
 
-const child = spawn(process.execPath, [nxBin, ...nxArgs], { stdio: 'inherit' });
-// Ctrl+C reaches Nx directly (same console); just mirror its exit status.
-child.on('exit', (code, signal) => process.exit(signal ? 1 : (code ?? 1)));
+if (LONG_RUNNING.has(target)) {
+  runLongRunning();
+} else {
+  const child = spawn(process.execPath, [nxBin, ...nxArgs], { stdio: 'inherit' });
+  // Ctrl+C reaches Nx directly (same console); just mirror its exit status.
+  child.on('exit', (code, signal) => process.exit(signal ? 1 : (code ?? 1)));
+}
+
+function runLongRunning() {
+  if (target === 'start') {
+    // `start` serves dist/, so build first. Nx still caches this step.
+    const build = [
+      'run-many',
+      '-t',
+      'build',
+      ...(projects.length ? ['-p', projects.join(',')] : []),
+    ];
+    const { status } = spawnSync(process.execPath, [nxBin, ...build], { stdio: 'inherit' });
+    if (status !== 0) process.exit(status ?? 1);
+  }
+
+  const filters = projects.length ? projects.flatMap((p) => ['--filter', p]) : ['--recursive'];
+  // --recursive excludes the workspace root, so this can't call itself.
+  // Prefix each line with the project name only when several services share the output.
+  const prefix = projects.length === 1 ? ['--reporter-hide-prefix'] : [];
+  const args = [...filters, '--parallel', '--stream', ...prefix, 'run', target, ...flags];
+  const child = spawnPnpm(args);
+
+  // Ctrl+C hits every process in the console. Stay alive until the services finish their
+  // graceful shutdown (enableShutdownHooks) instead of exiting first and dropping their output.
+  process.on('SIGINT', () => {});
+  child.on('exit', (code, signal) => process.exit(signal ? 0 : (code ?? 0)));
+}
+
+/**
+ * Start pnpm without a shell where possible. npm_execpath is the pnpm that launched this
+ * script: a native binary (pnpm.exe) or a JS entry. Skipping the shell also skips the
+ * Windows .cmd shim and its "Terminate batch job (Y/N)?" prompt on Ctrl+C.
+ */
+function spawnPnpm(args) {
+  const pnpm = process.env.npm_execpath;
+  if (!pnpm) return spawn('pnpm', args, { stdio: 'inherit', shell: process.platform === 'win32' });
+  if (/\.[cm]?js$/.test(pnpm))
+    return spawn(process.execPath, [pnpm, ...args], { stdio: 'inherit' });
+  return spawn(pnpm, args, { stdio: 'inherit' });
+}
