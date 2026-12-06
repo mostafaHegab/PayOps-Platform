@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "./src",
+    "types": ["node"],
+    "declaration": true,
+    "declarationMap": true,
+    "incremental": false
+  },
+  "include": ["src"],
+  "exclude": ["**/__tests__/**"]
+}

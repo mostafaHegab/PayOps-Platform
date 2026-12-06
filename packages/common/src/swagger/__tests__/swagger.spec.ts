@@ -1,4 +1,4 @@
-import { AppEnv } from '../config/env.validation';
+import { AppEnv } from '../../config/env';
 import { isSwaggerEnabled } from '../swagger';
 
 describe('isSwaggerEnabled', () => {

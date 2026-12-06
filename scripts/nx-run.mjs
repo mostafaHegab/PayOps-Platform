@@ -59,6 +59,14 @@ if (LONG_RUNNING.has(target)) {
 }
 
 function runLongRunning() {
+  if (target === 'start:dev') {
+    // Services load shared packages (packages/*, tagged "lib") from their dist/, and nest's
+    // watcher doesn't build them. Build them once up front (cached by Nx). Changes to a
+    // package while start:dev runs need a restart.
+    const build = ['run-many', '-t', 'build', '--projects', 'tag:lib'];
+    const { status } = spawnSync(process.execPath, [nxBin, ...build], { stdio: 'inherit' });
+    if (status !== 0) process.exit(status ?? 1);
+  }
   if (target === 'start') {
     // `start` serves dist/, so build first. Nx still caches this step.
     const build = [

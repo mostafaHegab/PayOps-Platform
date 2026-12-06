@@ -1,10 +1,13 @@
-import { AppEnv, NodeEnv, validateEnv } from '../env.validation';
+import { AppEnv, NodeEnv } from '@payops/common';
+import { EnvironmentVariables, validateEnv } from '../env.validation';
 
 const SECRET = 'test-secret-0123456789';
 
+// APP_ENV / NODE_ENV rules are tested in @payops/common; these cover this service's fields.
 describe('validateEnv', () => {
   it('applies defaults for a local run', () => {
     const env = validateEnv({ WEBHOOK_SIGNING_SECRET: SECRET });
+    expect(env).toBeInstanceOf(EnvironmentVariables);
     expect(env.APP_ENV).toBe(AppEnv.Local);
     expect(env.NODE_ENV).toBe(NodeEnv.Development);
     expect(env.PORT).toBe(3000);
@@ -14,34 +17,14 @@ describe('validateEnv', () => {
     expect(validateEnv({ WEBHOOK_SIGNING_SECRET: SECRET, PORT: '3999' }).PORT).toBe(3999);
   });
 
-  it.each(Object.values(AppEnv))('accepts APP_ENV=%s with NODE_ENV=production', (appEnv) => {
-    const env = validateEnv({
-      WEBHOOK_SIGNING_SECRET: SECRET,
-      APP_ENV: appEnv,
-      NODE_ENV: 'production',
-    });
-    expect(env.APP_ENV).toBe(appEnv);
-  });
-
-  it.each([AppEnv.Staging, AppEnv.PreProduction, AppEnv.Production])(
-    'rejects APP_ENV=%s unless NODE_ENV=production',
-    (appEnv) => {
-      expect(() =>
-        validateEnv({ WEBHOOK_SIGNING_SECRET: SECRET, APP_ENV: appEnv, NODE_ENV: 'development' }),
-      ).toThrow(/NODE_ENV must be 'production'/);
-    },
-  );
-
-  it.each([AppEnv.Local, AppEnv.Development])('allows APP_ENV=%s in development mode', (appEnv) => {
+  it('applies the shared NODE_ENV rule', () => {
     expect(() =>
-      validateEnv({ WEBHOOK_SIGNING_SECRET: SECRET, APP_ENV: appEnv, NODE_ENV: 'development' }),
-    ).not.toThrow();
-  });
-
-  it('rejects an unknown APP_ENV', () => {
-    expect(() => validateEnv({ WEBHOOK_SIGNING_SECRET: SECRET, APP_ENV: 'prod' })).toThrow(
-      /APP_ENV/,
-    );
+      validateEnv({
+        WEBHOOK_SIGNING_SECRET: SECRET,
+        APP_ENV: 'production',
+        NODE_ENV: 'development',
+      }),
+    ).toThrow(/NODE_ENV must be 'production'/);
   });
 
   it('rejects a missing signing secret', () => {

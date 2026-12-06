@@ -54,6 +54,7 @@ services/wallet/          NestJS — wallets and transfers              (Phase 4
 evals/                    Golden datasets, eval runner, reports      (Phase 5)
 infra/helm/               Helm chart for all services
 docs/                     ADRs, runbooks, PRDs, benchmark results
+packages/common/          Shared NestJS code (@payops/common): env base, logging, Swagger, health, metrics
 scripts/                  Seed data, load tests, drills
 ```
 
@@ -89,6 +90,8 @@ pnpm nx affected -t lint test # only projects changed vs dev (nx.json defaultBas
 pnpm test webhook-api
 pnpm lint webhook-api ledger-worker
 pnpm start:dev webhook-api
+# Services import packages/* from their dist/. Nx builds them before build/lint/test;
+# start:dev builds them once at startup, so restart it after changing a package.
 uv run pytest                 # AI service tests (from services/ai-copilot)
 uv run ruff check . && uv run mypy .
 helm upgrade --install payops infra/helm/payops -f infra/helm/payops/values-dev.yaml
@@ -129,8 +132,8 @@ helm upgrade --install payops infra/helm/payops -f infra/helm/payops/values-dev.
 
 ```
 src/
-  main.ts, app.module.ts, swagger.ts
-  config/                      app-wide setup (env validation), not a feature module
+  main.ts, app.module.ts
+  config/                      env validation: EnvironmentVariables extends BaseEnvironmentVariables
   common/                      cross-cutting pieces used by all modules
     interceptors/              e.g. TimeoutInterceptor (global, via APP_INTERCEPTOR)
     http/                      http.Server timeouts, TimedExpressAdapter
@@ -148,7 +151,8 @@ src/
     __tests__/*.spec.ts                unit tests for this module
 ```
 
-- Feature modules live in `src/modules/<name>/`.
+- Shared code lives in `@payops/common` (`packages/common`): `BaseEnvironmentVariables` + `createEnvValidator`, `createLoggerModule`, `setupSwagger`, `HealthModule`, `MetricsModule`. Use it instead of copying; move code there once a second service needs it, not before. Import only from the package root.
+- Feature modules live in `src/modules/<name>/`. The package follows the same module layout.
 - `docs/` and `dto/` are split per endpoint: `<endpoint>.docs.ts` / `<endpoint>.dto.ts`, named after the handler's route or action (kebab-case). Anything used by more than one endpoint, or by the controller as a whole, goes in `common.docs.ts` / `common.dto.ts`. Don't create empty per-endpoint files; add one when the endpoint gets something of its own.
 - Swagger decorators live in `docs/`, composed with `applyDecorators`. Controllers never import `@nestjs/swagger`; they use one docs decorator per class/endpoint.
 - Docs functions are named `Api<Thing>Docs` (e.g. `ApiHealthzDocs`, `ApiWebhooksControllerDocs`).

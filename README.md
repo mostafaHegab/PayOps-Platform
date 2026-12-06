@@ -14,7 +14,7 @@ It is a learning project, built in phases over a 32-week roadmap. All data is sy
 | Component                    | Path                      | Status                                                       |
 | ---------------------------- | ------------------------- | ------------------------------------------------------------ |
 | Webhook API (NestJS)         | `services/webhook-api/`   | Signed ingestion, request timeouts, health, metrics, Swagger |
-| Ledger worker (NestJS)       | `services/ledger-worker/` | Planned (Phase 1)                                            |
+| Ledger worker (NestJS)       | `services/ledger-worker/` | Skeleton: health, metrics, Swagger (no queue consumer yet)   |
 | Ops console (React)          | `apps/ops-console/`       | Planned (Phase 2)                                            |
 | AI Copilot (Python, FastAPI) | `services/ai-copilot/`    | Planned (Phase 3)                                            |
 | Wallet service (NestJS)      | `services/wallet/`        | Planned (Phase 4)                                            |
@@ -34,12 +34,17 @@ Requirements: Node.js 26 (see `.nvmrc`) and pnpm 12.
 
 ```bash
 pnpm install
-cp services/webhook-api/.env.example services/webhook-api/.env   # synthetic values only
-pnpm start:dev webhook-api
+cp services/webhook-api/.env.example services/webhook-api/.env     # synthetic values only
+cp services/ledger-worker/.env.example services/ledger-worker/.env
+pnpm start:dev                     # or one service: pnpm start:dev webhook-api
 ```
 
-The API listens on `http://localhost:3000`. Swagger UI is at `http://localhost:3000/docs` when
-`APP_ENV` is `local`, `development` or `staging`.
+| Service       | URL                                               |
+| ------------- | ------------------------------------------------- |
+| Webhook API   | `http://localhost:3000`                           |
+| Ledger worker | `http://localhost:3001` (probes and metrics only) |
+
+Swagger UI is at `/docs` on each service when `APP_ENV` is `local`, `development` or `staging`.
 
 ## Commands
 
@@ -57,6 +62,10 @@ pnpm nx affected -t lint test # only projects changed vs dev
 
 A Husky pre-push hook lints and tests the projects affected by the commits being pushed.
 
+Services load shared packages (`packages/*`) from their compiled `dist/`. Nx builds them
+before `build`, `lint` and `test`; `start:dev` builds them once at startup, so restart it after
+changing a package.
+
 ## Webhook API
 
 `POST /webhooks/:provider` accepts a payment event signed with HMAC-SHA256 in the
@@ -70,7 +79,8 @@ A Husky pre-push hook lints and tests the projects affected by the commits being
 | `400`    | Signature valid, body invalid (for example, a currency other than `USD`) |
 | `503`    | Processing exceeded `HANDLER_TIMEOUT_MS`                                 |
 
-Every service also exposes `/healthz`, `/readyz` and `/metrics` (Prometheus).
+Every service also exposes `/healthz`, `/readyz` and `/metrics` (Prometheus), provided by
+`@payops/common`.
 
 ## Domain rules
 
@@ -85,13 +95,14 @@ Every service also exposes `/healthz`, `/readyz` and `/metrics` (Prometheus).
 
 ```
 services/webhook-api/   Webhook ingestion API
-services/ledger-worker/ Queue consumer, ledger postings      (planned)
+services/ledger-worker/ Queue consumer, ledger postings      (skeleton)
 apps/ops-console/       Ops console and Copilot UI           (planned)
 services/ai-copilot/    AI Copilot and MCP server            (planned)
 services/wallet/        Wallets and transfers                (planned)
 evals/                  Golden datasets and eval runner      (planned)
 infra/helm/             Helm chart                           (planned)
 docs/adr/               Architecture decision records
+packages/common/        Shared NestJS code: env, logging, Swagger, health, metrics
 scripts/                Monorepo tooling, seed data, load tests
 ```
 

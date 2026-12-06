@@ -24,11 +24,13 @@
     },
     "lint": {
       "inputs": ["default", "{workspaceRoot}/eslint.config.mjs"],
-      "cache": true
+      "cache": true,
+      "dependsOn": ["^build"]
     },
     "test": {
       "inputs": ["default", "^production"],
-      "cache": true
+      "cache": true,
+      "dependsOn": ["^build"]
     },
     "test:integration": {
       "cache": false
