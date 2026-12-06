@@ -94,6 +94,9 @@ pnpm start:dev webhook-api
 # start:dev builds them once at startup, so restart it after changing a package.
 uv run pytest                 # AI service tests (from services/ai-copilot)
 uv run ruff check . && uv run mypy .
+# Docker images: build from the repo root (services include packages/common)
+docker build -f services/webhook-api/Dockerfile -t payops/webhook-api .                # start (production)
+docker build --target dev -f services/webhook-api/Dockerfile -t payops/webhook-api:dev . # start:dev (mount src/, see README)
 helm upgrade --install payops infra/helm/payops -f infra/helm/payops/values-dev.yaml
 ```
 

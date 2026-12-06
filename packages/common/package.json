@@ -5,6 +5,9 @@
   "description": "Shared NestJS building blocks: env validation, logging, Swagger, health and metrics.",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
   "nx": {
     "tags": [
       "lib"

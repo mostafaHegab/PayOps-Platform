@@ -2,6 +2,9 @@
   "name": "@payops/webhook-api",
   "version": "0.1.0",
   "private": true,
+  "files": [
+    "dist"
+  ],
   "scripts": {
     "build": "nest build",
     "start": "node dist/main.js",

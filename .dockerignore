@@ -1,0 +1,15 @@
+# Build context is the repo root (services import packages/*). Keep it small and free of
+# secrets and host-specific files: everything is installed and built inside the image.
+**/node_modules
+**/dist
+**/coverage
+**/*.tsbuildinfo
+.nx
+.git
+.husky
+.vscode
+**/.env
+**/.env.*
+!**/.env.example
+**/Dockerfile
+.dockerignore

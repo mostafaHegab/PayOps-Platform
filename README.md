@@ -66,6 +66,69 @@ Services load shared packages (`packages/*`) from their compiled `dist/`. Nx bui
 before `build`, `lint` and `test`; `start:dev` builds them once at startup, so restart it after
 changing a package.
 
+## Docker
+
+Each service has a multi-stage `Dockerfile` with two targets, both running as the non-root
+`node` user:
+
+| Target              | Equivalent of    | What it runs                                                        |
+| ------------------- | ---------------- | ------------------------------------------------------------------- |
+| `runtime` (default) | `pnpm start`     | Compiled `dist/` with production dependencies only                  |
+| `dev`               | `pnpm start:dev` | `nest start --watch` with all dependencies; reloads on `src/` edits |
+
+Run every command below from the repository root: services include the shared
+`packages/common`, so the build context is the whole repo.
+
+### `start`: production image
+
+```bash
+docker build -f services/webhook-api/Dockerfile -t payops/webhook-api .
+docker build -f services/ledger-worker/Dockerfile -t payops/ledger-worker .
+
+docker run --rm -p 3000:3000 -e WEBHOOK_SIGNING_SECRET=change-me-local-only payops/webhook-api
+docker run --rm -p 3001:3001 payops/ledger-worker
+```
+
+The image sets `NODE_ENV=production`. `APP_ENV` defaults to `local`; set it for each deployment.
+
+### `start:dev`: watch mode
+
+Mount two things from your machine, both read-only:
+
+- the service's `src/`, so edits trigger a rebuild and restart inside the container;
+- the service's `.env`, so the container uses the same settings as `pnpm start:dev`. Create it
+  first from `.env.example` (see [Getting started](#getting-started)).
+
+```bash
+docker build --target dev -f services/webhook-api/Dockerfile -t payops/webhook-api:dev .
+docker build --target dev -f services/ledger-worker/Dockerfile -t payops/ledger-worker:dev .
+
+docker run --rm -it -p 3000:3000 \
+  -v "$(pwd)/services/webhook-api/src:/repo/services/webhook-api/src:ro" \
+  -v "$(pwd)/services/webhook-api/.env:/repo/services/webhook-api/.env:ro" \
+  payops/webhook-api:dev
+
+docker run --rm -it -p 3001:3001 \
+  -v "$(pwd)/services/ledger-worker/src:/repo/services/ledger-worker/src:ro" \
+  -v "$(pwd)/services/ledger-worker/.env:/repo/services/ledger-worker/.env:ro" \
+  payops/ledger-worker:dev
+```
+
+- **`.env` must exist before you run.** If it doesn't, Docker creates an empty folder named
+  `.env` on your machine and the app starts without your settings. Delete that folder, copy
+  `.env.example`, and run again.
+- `.env` is read when the app starts. After editing it, restart the container.
+- Variables passed with `-e` override `.env`. `NODE_ENV` is always `development` in this image.
+- If `.env` sets a different `PORT`, change the `-p` mapping to match (`-p <PORT>:<PORT>`).
+
+- **PowerShell:** end continued lines with a backtick instead of `\`, or put each command on
+  one line.
+- **Git Bash on Windows:** prefix the `docker run` commands with `MSYS_NO_PATHCONV=1`, or Git
+  Bash rewrites the container path.
+- Only `src/` is mounted. After changing `packages/common`, dependencies or config files
+  (`package.json`, `tsconfig*.json`), rebuild the image.
+- For a one-off change, add `-e` without editing `.env` (for example `-e LOG_LEVEL=debug`).
+
 ## Webhook API
 
 `POST /webhooks/:provider` accepts a payment event signed with HMAC-SHA256 in the
