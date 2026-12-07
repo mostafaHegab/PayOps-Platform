@@ -36,4 +36,18 @@ describe('validateEnv', () => {
   it.each(Object.keys(REQUIRED))('rejects a missing %s', (name) => {
     expect(() => validateEnv({ ...REQUIRED, [name]: undefined })).toThrow(new RegExp(name));
   });
+
+  // The rules themselves are tested with the mixin in @payops/common.
+  describe('timeouts', () => {
+    it('includes the shared HTTP timeouts and their cross-field check', () => {
+      expect(validateEnv({ ...REQUIRED }).HANDLER_TIMEOUT_MS).toBe(5_000);
+      expect(() =>
+        validateEnv({
+          ...REQUIRED,
+          HTTP_HEADERS_TIMEOUT_MS: '20000',
+          HTTP_REQUEST_TIMEOUT_MS: '15000',
+        }),
+      ).toThrow(/HTTP_HEADERS_TIMEOUT_MS must be <= HTTP_REQUEST_TIMEOUT_MS/);
+    });
+  });
 });

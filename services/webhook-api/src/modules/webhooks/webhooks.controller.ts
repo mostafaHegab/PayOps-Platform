@@ -1,43 +1,63 @@
 import {
   Body,
   Controller,
-  HttpCode,
   HttpStatus,
   Logger,
   Param,
   Post,
+  Req,
+  Res,
   UseGuards,
 } from '@nestjs/common';
+import type { Request, Response } from 'express';
 import { ApiReceiveWebhookDocs, ApiWebhooksControllerDocs } from './docs';
-import { ReceiveWebhookDto, WebhookAcceptedDto } from './dto';
+import { ReceiveWebhookDto, ReceiveWebhookResponseDto } from './dto';
+import { WebhookReceiptStatus } from './enums';
 import { WebhookSignatureGuard } from './guards';
+import { WebhooksService } from './webhooks.service';
 
 @ApiWebhooksControllerDocs()
 @Controller('webhooks')
 export class WebhooksController {
   private readonly logger = new Logger(WebhooksController.name);
 
-  // Request flow: WebhookSignatureGuard (401) -> ValidationPipe on the body (400) -> handler.
-  // TODO(later): store the raw event, dedupe on (provider, event_id), publish to RabbitMQ.
+  constructor(private readonly webhooksService: WebhooksService) {}
+
+  // Request flow: WebhookSignatureGuard (401) → ValidationPipe (400) → handler → store + publish.
   @Post(':provider')
-  @HttpCode(HttpStatus.ACCEPTED)
   @UseGuards(WebhookSignatureGuard)
   @ApiReceiveWebhookDocs()
-  receive(
+  async receive(
     @Param('provider') provider: string,
     @Body() event: ReceiveWebhookDto,
-  ): WebhookAcceptedDto {
+    // pino-http sets req.id to the request's correlation id (x-correlation-id, or a new UUID).
+    @Req() req: Request,
+    // passthrough: NestJS still sends the return value; we can call res.status() to override it.
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<ReceiveWebhookResponseDto> {
     // Identifiers only: no amounts or metadata in logs.
     this.logger.log(
       {
         provider,
-        event_id: event.event_id,
-        transaction_id: event.transaction_id,
+        event_id: event.eventId,
+        transaction_id: event.transactionId,
         operation: event.operation,
         status: event.status,
       },
       'webhook received',
     );
-    return { status: 'accepted' };
+
+    // createLoggerModule's genReqId always sets a string; pino-http's type also allows
+    // number | object, so narrow it instead of risking "[object Object]" in the headers.
+    const correlationId = typeof req.id === 'string' ? req.id : 'unknown';
+    const { isDuplicate } = await this.webhooksService.store(provider, event, correlationId);
+
+    if (isDuplicate) {
+      res.status(HttpStatus.OK);
+      return { status: WebhookReceiptStatus.Duplicate };
+    }
+
+    res.status(HttpStatus.ACCEPTED);
+    return { status: WebhookReceiptStatus.Accepted };
   }
 }

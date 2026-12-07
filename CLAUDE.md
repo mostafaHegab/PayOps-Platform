@@ -54,7 +54,7 @@ services/wallet/          NestJS — wallets and transfers              (Phase 4
 evals/                    Golden datasets, eval runner, reports      (Phase 5)
 infra/helm/               Helm chart for all services
 docs/                     ADRs, runbooks, PRDs, benchmark results
-packages/common/          Shared NestJS code (@payops/common): env base, logging, Swagger, health, metrics
+packages/common/          Shared NestJS code (@payops/common): env base, logging, Swagger, health, metrics, HTTP timeouts
 scripts/                  Seed data, load tests, drills
 ```
 
@@ -75,6 +75,7 @@ Node 26 LTS, pnpm workspaces, Nx (package-based) for task running and caching.
 ```bash
 pnpm install                  # install all workspace deps
 pnpm compose:infra up -d                        # postgres + redis + rabbitmq
+pnpm -F @payops/webhook-api migration:run       # also migration:show / migration:revert / migration:generate migrations/<Name>
 pnpm compose --profile postgres up -d           # one infra service
 pnpm compose --profile postgres --profile redis up -d
 pnpm compose:app up -d --build                  # everything (infra + apps, production images)
@@ -132,6 +133,8 @@ helm upgrade --install payops infra/helm/payops -f infra/helm/payops/values-dev.
 ## Code conventions
 
 - TypeScript: strict mode, no `any` without a comment explaining why. NestJS modules per bounded area.
+- Naming: TypeScript properties (DTOs, entities, interfaces, queue message bodies) are camelCase; database tables and columns are snake_case, mapped with `@Column({ name: 'snake_name' })`. External wire formats we don't own keep their names and are mapped at the boundary (the provider webhook body is snake_case per ADR 0001: `@Expose({ name })` + `@ApiProperty({ name })`). Raw SQL results (e.g. `RETURNING`) keep column names. Log field names stay snake_case (`correlation_id`, `event_id`).
+- Every function and method in services (`*.service.ts`) and utility files (helpers, adapters, interceptors, config mixins) has a JSDoc block: what it does, `@param`/`@returns` where not obvious, `@throws` when it throws.
 - Python: type hints everywhere; `ruff` and `mypy` clean.
 - Logs are JSON and always include `correlation_id`; pass `x-correlation-id` across HTTP and queue messages.
 - Every service exposes `/healthz`, `/readyz`, and `/metrics`.
@@ -144,15 +147,20 @@ helm upgrade --install payops infra/helm/payops -f infra/helm/payops/values-dev.
 src/
   main.ts, app.module.ts
   config/                      env validation: EnvironmentVariables extends BaseEnvironmentVariables
-  common/                      cross-cutting pieces used by all modules
-    interceptors/              e.g. TimeoutInterceptor (global, via APP_INTERCEPTOR)
-    http/                      http.Server timeouts, TimedExpressAdapter
+  common/                      cross-cutting pieces only this service uses (shared ones go in @payops/common)
+  database/data-source.ts      DataSource for the TypeORM migration CLI
   modules/<name>/
     <name>.module.ts
     <name>.controller.ts
     docs/
       <endpoint>.docs.ts               one file per endpoint (e.g. healthz.docs.ts)
       common.docs.ts                   controller-level docs (tags) and anything shared
+      index.ts
+    entities/
+      <thing>.entity.ts                TypeORM entity owned by this module (registered via TypeOrmModule.forFeature)
+      index.ts
+    enums/
+      <thing>.enum.ts                  one enum per file (e.g. webhook-status.enum.ts); used by DTOs, entities, controllers
       index.ts
     dto/
       <endpoint>.dto.ts                DTOs used by only that endpoint (e.g. receive-webhook.dto.ts)
@@ -161,13 +169,13 @@ src/
     __tests__/*.spec.ts                unit tests for this module
 ```
 
-- Shared code lives in `@payops/common` (`packages/common`): `BaseEnvironmentVariables` + `createEnvValidator`, `createLoggerModule`, `setupSwagger`, `HealthModule`, `MetricsModule`. Use it instead of copying; move code there once a second service needs it, not before. Import only from the package root.
+- Shared code lives in `@payops/common` (`packages/common`): `BaseEnvironmentVariables` + `createEnvValidator`, `createLoggerModule`, `setupSwagger`, `HealthModule`, `MetricsModule`, HTTP timeouts (`HttpTimeoutsEnvironmentVariables` + `checkHttpTimeouts`, `provideTimeoutInterceptor`/`TimeoutInterceptor`, `TimedExpressAdapter`, `applyHttpServerTimeouts` + `readHttpServerTimeouts`; every service with an HTTP server uses all of them), `DatabaseModule` (TypeORM; also re-exports `TypeOrmModule`/`InjectRepository` — import those from `@payops/common`, never from `@nestjs/typeorm`, or a second copy breaks DI), `RabbitmqModule`/`RabbitmqService`, `RedisModule`/`RedisService`. Use it instead of copying; move code there once a second service needs it, not before. Import only from the package root.
 - Feature modules live in `src/modules/<name>/`. The package follows the same module layout.
 - `docs/` and `dto/` are split per endpoint: `<endpoint>.docs.ts` / `<endpoint>.dto.ts`, named after the handler's route or action (kebab-case). Anything used by more than one endpoint, or by the controller as a whole, goes in `common.docs.ts` / `common.dto.ts`. Don't create empty per-endpoint files; add one when the endpoint gets something of its own.
 - Swagger decorators live in `docs/`, composed with `applyDecorators`. Controllers never import `@nestjs/swagger`; they use one docs decorator per class/endpoint.
 - Docs functions are named `Api<Thing>Docs` (e.g. `ApiHealthzDocs`, `ApiWebhooksControllerDocs`).
 - Behaviour decorators (`@Get`, `@HttpCode`, guards, pipes) stay in the controller; only documentation moves to `docs/`.
-- Every `docs/` and `dto/` folder has an `index.ts`; import via the folder (`./dto`, `../dto`). Never import through a `modules/`-level barrel (causes circular imports).
+- Every `docs/`, `dto/`, `entities/` and `enums/` folder has an `index.ts`; import via the folder (`./dto`, `../enums`). Enums never live inside DTO or entity files. Never import through a `modules/`-level barrel (causes circular imports).
 - Response shapes are DTO classes with `@ApiProperty`, used as both the return type and the documented schema.
 - Unit tests live in `__tests__/` next to the code they test, named `*.spec.ts`.
 - Swagger UI (`/docs`) is served only when `APP_ENV` is `local`, `development`, or `staging`.

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { INestApplication } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
-import { AppEnv } from '../config/env';
+import { AppEnv } from '../config/enums';
 
 export const SWAGGER_PATH = 'docs';
 
@@ -13,6 +13,11 @@ const DOCS_ENABLED_IN: ReadonlySet<AppEnv> = new Set([
   AppEnv.Staging,
 ]);
 
+/**
+ * Whether Swagger UI should be served in this deployment.
+ * @param appEnv The deployment (APP_ENV).
+ * @returns true for local, development and staging only.
+ */
 export function isSwaggerEnabled(appEnv: AppEnv): boolean {
   return DOCS_ENABLED_IN.has(appEnv);
 }

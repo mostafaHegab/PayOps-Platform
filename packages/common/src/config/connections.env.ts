@@ -48,6 +48,7 @@ export interface MixEnvBuilder<T extends EnvClass> {
  */
 export function mixEnv<T extends EnvClass>(Base: T): MixEnvBuilder<T> {
   return {
+    /** Applies `mixin` to the class built so far; see {@link MixEnvBuilder.with}. */
     with<U extends EnvClass>(mixin: (base: T) => U): MixEnvBuilder<U> {
       return mixEnv(mixin(Base));
     },
@@ -55,6 +56,12 @@ export function mixEnv<T extends EnvClass>(Base: T): MixEnvBuilder<T> {
   };
 }
 
+/**
+ * Adds validated POSTGRES_HOST, POSTGRES_PORT, POSTGRES_USER, POSTGRES_PASSWORD and
+ * POSTGRES_DB to `Base`. User, password and database have no default.
+ * @param Base Class to extend (usually the result of a previous mixin).
+ * @returns A subclass of `Base` with the Postgres fields.
+ */
 export function PostgresEnvironmentVariables<TBase extends EnvClass>(Base: TBase) {
   class PostgresEnvironmentVariables extends Base {
     @IsString()
@@ -81,6 +88,11 @@ export function PostgresEnvironmentVariables<TBase extends EnvClass>(Base: TBase
   return PostgresEnvironmentVariables;
 }
 
+/**
+ * Adds validated REDIS_HOST and REDIS_PORT (defaults: localhost, 6379) to `Base`.
+ * @param Base Class to extend.
+ * @returns A subclass of `Base` with the Redis fields.
+ */
 export function RedisEnvironmentVariables<TBase extends EnvClass>(Base: TBase) {
   class RedisEnv extends Base {
     @IsString()
@@ -95,6 +107,12 @@ export function RedisEnvironmentVariables<TBase extends EnvClass>(Base: TBase) {
   return RedisEnv;
 }
 
+/**
+ * Adds validated RABBITMQ_HOST, RABBITMQ_PORT, RABBITMQ_USER, RABBITMQ_PASSWORD and
+ * RABBITMQ_VHOST to `Base`. The password has no default.
+ * @param Base Class to extend.
+ * @returns A subclass of `Base` with the RabbitMQ fields.
+ */
 export function RabbitMqEnvironmentVariables<TBase extends EnvClass>(Base: TBase) {
   class RabbitMqEnv extends Base {
     @IsString()

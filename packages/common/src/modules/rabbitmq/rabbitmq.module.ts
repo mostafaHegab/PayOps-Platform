@@ -1,0 +1,19 @@
+import { type DynamicModule, Module } from '@nestjs/common';
+import { RABBITMQ_OPTIONS, type RabbitmqModuleOptions, RabbitmqService } from './rabbitmq.service';
+
+/**
+ * Register once in the AppModule: `RabbitmqModule.forRoot({ exchanges: [...] })`.
+ * Global, so any feature module can inject RabbitmqService without importing this module;
+ * one connection per process instead of one per importing module.
+ */
+@Module({})
+export class RabbitmqModule {
+  static forRoot(options: RabbitmqModuleOptions): DynamicModule {
+    return {
+      module: RabbitmqModule,
+      global: true,
+      providers: [{ provide: RABBITMQ_OPTIONS, useValue: options }, RabbitmqService],
+      exports: [RabbitmqService],
+    };
+  }
+}

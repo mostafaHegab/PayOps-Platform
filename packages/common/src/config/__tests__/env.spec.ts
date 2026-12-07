@@ -1,5 +1,6 @@
 import { IsInt, Min } from 'class-validator';
-import { AppEnv, BaseEnvironmentVariables, NodeEnv, createEnvValidator } from '../env';
+import { BaseEnvironmentVariables, createEnvValidator } from '../env';
+import { AppEnv, NodeEnv } from '../enums';
 
 class TestEnv extends BaseEnvironmentVariables {
   @IsInt()

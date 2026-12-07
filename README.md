@@ -11,13 +11,13 @@ It is a learning project, built in phases over a 32-week roadmap. All data is sy
 
 **Phase 1: DevOps for Backend Engineers (weeks 1–5).** In progress.
 
-| Component                    | Path                      | Status                                                       |
-| ---------------------------- | ------------------------- | ------------------------------------------------------------ |
-| Webhook API (NestJS)         | `services/webhook-api/`   | Signed ingestion, request timeouts, health, metrics, Swagger |
-| Ledger worker (NestJS)       | `services/ledger-worker/` | Skeleton: health, metrics, Swagger (no queue consumer yet)   |
-| Ops console (React)          | `apps/ops-console/`       | Planned (Phase 2)                                            |
-| AI Copilot (Python, FastAPI) | `services/ai-copilot/`    | Planned (Phase 3)                                            |
-| Wallet service (NestJS)      | `services/wallet/`        | Planned (Phase 4)                                            |
+| Component                    | Path                      | Status                                                                                                  |
+| ---------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Webhook API (NestJS)         | `services/webhook-api/`   | Signed ingestion, deduplicated storage, RabbitMQ publishing, request timeouts, health, metrics, Swagger |
+| Ledger worker (NestJS)       | `services/ledger-worker/` | Skeleton: health, metrics, Swagger, HTTP timeouts (no queue consumer yet)                               |
+| Ops console (React)          | `apps/ops-console/`       | Planned (Phase 2)                                                                                       |
+| AI Copilot (Python, FastAPI) | `services/ai-copilot/`    | Planned (Phase 3)                                                                                       |
+| Wallet service (NestJS)      | `services/wallet/`        | Planned (Phase 4)                                                                                       |
 
 ## Tech stack
 
@@ -37,6 +37,7 @@ pnpm install
 cp services/webhook-api/.env.example services/webhook-api/.env     # synthetic values only
 cp services/ledger-worker/.env.example services/ledger-worker/.env
 pnpm compose:infra up -d   # infrastructure only (see Compose below)
+pnpm -F @payops/webhook-api migration:run   # create/update webhook-api's tables
 pnpm start:dev                     # or one service: pnpm start:dev webhook-api
 ```
 
@@ -239,12 +240,57 @@ pnpm compose:dev down
 `X-Payment-Signature` header. The signature covers selected body fields joined with `:`; see
 [ADR 0001](docs/adr/0001-webhook-signature-scheme.md) for the scheme and a test vector.
 
-| Response | When                                                                     |
-| -------- | ------------------------------------------------------------------------ |
-| `202`    | Signature valid and body valid                                           |
-| `401`    | Signature missing, malformed or wrong (same body in every case)          |
-| `400`    | Signature valid, body invalid (for example, a currency other than `USD`) |
-| `503`    | Processing exceeded `HANDLER_TIMEOUT_MS`                                 |
+| Response | When                                                                                                            |
+| -------- | --------------------------------------------------------------------------------------------------------------- |
+| `202`    | Signature and body valid; new event stored and published                                                        |
+| `200`    | Signature and body valid; `(provider, event_id)` already stored (`{"status":"duplicate"}`), not published again |
+| `401`    | Signature missing, malformed or wrong (same body in every case)                                                 |
+| `400`    | Signature valid, body invalid (for example, a currency other than `USD`)                                        |
+| `500`    | Storing or publishing failed; nothing was stored, so the provider's retry is processed normally                 |
+| `503`    | Processing exceeded `HANDLER_TIMEOUT_MS`                                                                        |
+
+- **Storage:** each event is a row in `webhook_events` (one column per body field, plus
+  `provider` and `received_at`), unique on `(provider, event_id)`. Duplicates are detected
+  by a single `INSERT ... ON CONFLICT DO NOTHING`, which is safe under concurrent deliveries.
+- **Publishing:** new events go to the durable topic exchange `webhook.events` with routing
+  key `webhook.<provider>.<operation>` (for example `webhook.mockpay.purchase`), as
+  persistent JSON with message id `<provider>:<event_id>` and the request's
+  `x-correlation-id` header. The body has camelCase keys (`eventId`, `amountMinor`, ...;
+  `WebhookEventMessage`). `metadata` is stored but not published. Bind `webhook.#` for
+  every event. Nothing consumes the exchange yet, so messages are dropped until a queue is
+  bound (the ledger worker's consumer is planned).
+- **Delivery guarantee:** the insert and the publish share a database transaction that
+  commits only after RabbitMQ confirms the message. An event is therefore never stored
+  without being published; in rare failures (commit fails after the confirm) it is published
+  twice, so consumers must deduplicate on the message id. The transactional outbox, which
+  removes the broker call from the transaction, is planned.
+
+Integration tests run against the Compose infrastructure (migrations applied):
+
+```bash
+pnpm compose:infra up -d
+pnpm -F @payops/webhook-api migration:run
+pnpm test:integration webhook-api
+```
+
+### Database migrations (TypeORM)
+
+Each service owns its schema. Migrations live in `services/<name>/migrations/` and run from
+the CLI, never at app startup. They read the service's `.env`, so PostgreSQL must be running
+(`pnpm compose:infra up -d`).
+
+```bash
+pnpm -F @payops/webhook-api migration:run                         # apply pending migrations
+pnpm -F @payops/webhook-api migration:show                        # [X] applied, [ ] pending
+pnpm -F @payops/webhook-api migration:revert                      # undo the last one
+pnpm -F @payops/webhook-api migration:generate migrations/<Name>  # diff entities vs database
+```
+
+Each entity lives in the module that owns it (`src/modules/<name>/entities/*.entity.ts`, with
+an `index.ts`). The module registers it with `TypeOrmModule.forFeature`, and the app's
+connection loads every registered entity automatically; the CLI finds the same files by
+path. `synchronize` is always off: the schema changes only through
+migrations. In the Compose stack, run migrations from your machine before starting the apps.
 
 Every service also exposes `/healthz`, `/readyz` and `/metrics` (Prometheus), provided by
 `@payops/common`.
@@ -270,7 +316,8 @@ evals/                  Golden datasets and eval runner      (planned)
 infra/postgres/initdb/  PostgreSQL init scripts (database per service)
 infra/helm/             Helm chart                           (planned)
 docs/adr/               Architecture decision records
-packages/common/        Shared NestJS code: env, logging, Swagger, health, metrics
+packages/common/        Shared NestJS code: env, logging, Swagger, health, metrics,
+                        HTTP timeouts, Postgres (TypeORM), RabbitMQ, Redis
 scripts/                Monorepo tooling, seed data, load tests
 ```
 

@@ -79,27 +79,10 @@ describe('validateEnv', () => {
     });
   });
 
+  // The rules themselves are tested with the mixin in @payops/common.
   describe('timeouts', () => {
-    it('defaults to 5 s handler, 10 s headers, 15 s request, 65 s keep-alive', () => {
-      const env = validateEnv({ ...REQUIRED });
-      expect(env.HANDLER_TIMEOUT_MS).toBe(5_000);
-      expect(env.HTTP_HEADERS_TIMEOUT_MS).toBe(10_000);
-      expect(env.HTTP_REQUEST_TIMEOUT_MS).toBe(15_000);
-      expect(env.HTTP_KEEP_ALIVE_TIMEOUT_MS).toBe(65_000);
-    });
-
-    it('converts timeouts from strings', () => {
-      const env = validateEnv({ ...REQUIRED, HANDLER_TIMEOUT_MS: '2500' });
-      expect(env.HANDLER_TIMEOUT_MS).toBe(2_500);
-    });
-
-    it.each(['0', '-1', 'abc'])('rejects HANDLER_TIMEOUT_MS=%s', (value) => {
-      expect(() => validateEnv({ ...REQUIRED, HANDLER_TIMEOUT_MS: value })).toThrow(
-        /HANDLER_TIMEOUT_MS/,
-      );
-    });
-
-    it('rejects a headers timeout longer than the request timeout', () => {
+    it('includes the shared HTTP timeouts and their cross-field check', () => {
+      expect(validateEnv({ ...REQUIRED }).HANDLER_TIMEOUT_MS).toBe(5_000);
       expect(() =>
         validateEnv({
           ...REQUIRED,

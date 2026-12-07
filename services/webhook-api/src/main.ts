@@ -4,12 +4,13 @@ import { ConfigService } from '@nestjs/config';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Logger } from 'nestjs-pino';
 import { AppModule } from './app.module';
-import { applyHttpServerTimeouts } from './common/http/http-server-timeouts';
-import { TimedExpressAdapter } from './common/http/timed-express-adapter';
 import {
   type AppEnv,
   SWAGGER_PATH,
+  TimedExpressAdapter,
+  applyHttpServerTimeouts,
   isSwaggerEnabled,
+  readHttpServerTimeouts,
   readPackageVersion,
   setupSwagger,
 } from '@payops/common';
@@ -43,11 +44,7 @@ async function bootstrap(): Promise<void> {
   }
 
   // Set before listen() so every connection gets them.
-  applyHttpServerTimeouts(app.getHttpServer(), {
-    headersTimeoutMs: config.getOrThrow<number>('HTTP_HEADERS_TIMEOUT_MS'),
-    requestTimeoutMs: config.getOrThrow<number>('HTTP_REQUEST_TIMEOUT_MS'),
-    keepAliveTimeoutMs: config.getOrThrow<number>('HTTP_KEEP_ALIVE_TIMEOUT_MS'),
-  });
+  applyHttpServerTimeouts(app.getHttpServer(), readHttpServerTimeouts(config));
 
   const port = config.getOrThrow<number>('PORT');
   await app.listen(port);

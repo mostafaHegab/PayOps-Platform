@@ -4,12 +4,14 @@ import {
   ApiBadRequestResponse,
   ApiBody,
   ApiHeader,
+  ApiOkResponse,
   ApiOperation,
   ApiParam,
   ApiServiceUnavailableResponse,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
-import { ReceiveWebhookDto, WebhookAcceptedDto } from '../dto';
+import { ReceiveWebhookDto, ReceiveWebhookResponseDto } from '../dto';
+import { WebhookReceiptStatus } from '../enums';
 
 export const ApiReceiveWebhookDocs = (): MethodDecorator =>
   applyDecorators(
@@ -29,7 +31,17 @@ export const ApiReceiveWebhookDocs = (): MethodDecorator =>
       example: 'a7132561eec7df82efd1ee8c92512a2ad103d7ce47f7fe04b463a2161d8cf9ae',
     }),
     ApiBody({ type: ReceiveWebhookDto }),
-    ApiAcceptedResponse({ type: WebhookAcceptedDto }),
+    ApiOkResponse({
+      type: ReceiveWebhookResponseDto,
+      example: { status: WebhookReceiptStatus.Duplicate },
+      description:
+        'Event already processed (duplicate event_id for this provider). Not re-published.',
+    }),
+    ApiAcceptedResponse({
+      type: ReceiveWebhookResponseDto,
+      example: { status: WebhookReceiptStatus.Accepted },
+      description: 'New event: stored and published.',
+    }),
     ApiBadRequestResponse({ description: 'Signature valid, but the body failed validation.' }),
     ApiUnauthorizedResponse({
       description: 'Missing, malformed or wrong signature (the same response for every case).',

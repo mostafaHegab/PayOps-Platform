@@ -1,9 +1,16 @@
 import { Module, ValidationPipe } from '@nestjs/common';
-import { ConfigModule, ConfigService } from '@nestjs/config';
-import { APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
-import { HealthModule, MetricsModule, createLoggerModule } from '@payops/common';
-import { TimeoutInterceptor } from './common/interceptors/timeout.interceptor';
+import { ConfigModule } from '@nestjs/config';
+import { APP_PIPE } from '@nestjs/core';
+import {
+  DatabaseModule,
+  HealthModule,
+  MetricsModule,
+  RabbitmqModule,
+  createLoggerModule,
+  provideTimeoutInterceptor,
+} from '@payops/common';
 import { validateEnv } from './config/env.validation';
+import { WEBHOOK_EVENTS_EXCHANGE } from './modules/webhooks/webhook-events.messaging';
 import { WebhooksModule } from './modules/webhooks/webhooks.module';
 
 @Module({
@@ -11,6 +18,10 @@ import { WebhooksModule } from './modules/webhooks/webhooks.module';
     ConfigModule.forRoot({ isGlobal: true, cache: true, validate: validateEnv }),
     // Never log signatures.
     createLoggerModule({ redact: ['req.headers["x-payment-signature"]'] }),
+    // This service's own database (webhook_api; feature modules register their entities)
+    // and the exchanges it publishes to.
+    DatabaseModule.forRoot(),
+    RabbitmqModule.forRoot({ exchanges: [WEBHOOK_EVENTS_EXCHANGE] }),
     HealthModule,
     MetricsModule,
     WebhooksModule,
@@ -24,14 +35,8 @@ import { WebhooksModule } from './modules/webhooks/webhooks.module';
       provide: APP_PIPE,
       useValue: new ValidationPipe({ whitelist: true, transform: true }),
     },
-    // Global, so every route (health probes included) is bounded. A provider rather than
-    // app.useGlobalInterceptors() so it gets config via DI and also applies in e2e tests.
-    {
-      provide: APP_INTERCEPTOR,
-      inject: [ConfigService],
-      useFactory: (config: ConfigService) =>
-        new TimeoutInterceptor(config.getOrThrow<number>('HANDLER_TIMEOUT_MS')),
-    },
+    // Global, so every route (health probes included) is bounded by HANDLER_TIMEOUT_MS.
+    provideTimeoutInterceptor(),
   ],
 })
 export class AppModule {}

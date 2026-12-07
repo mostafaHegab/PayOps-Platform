@@ -72,6 +72,12 @@ export function buildSignedString(fields: SignedFields): string {
   return SIGNED_STRING_FIELDS.map((key) => String(fields[key])).join(':');
 }
 
+/**
+ * HMAC-SHA256 of the signed string (ADR 0001).
+ * @param secret Shared signing secret.
+ * @param fields The signed body fields.
+ * @returns The raw 32-byte digest (hex-encode it for the header).
+ */
 export function computeSignature(secret: string, fields: SignedFields): Buffer {
   return createHmac('sha256', secret).update(buildSignedString(fields), 'utf8').digest();
 }
@@ -87,6 +93,14 @@ export interface VerifyOptions {
   secrets: readonly string[];
 }
 
+/**
+ * Checks an X-Payment-Signature header against the body, trying each secret in turn (the
+ * previous secret is accepted during a rotation). Comparison is constant-time.
+ * @param options.header Raw header value (64 hex characters expected).
+ * @param options.body Parsed JSON body; not yet validated.
+ * @param options.secrets Secrets to try, current first.
+ * @returns `{ ok: true }`, or `{ ok: false, reason }` for logging (never sent to the client).
+ */
 export function verifySignature({ header, body, secrets }: VerifyOptions): VerifyResult {
   if (!header) return { ok: false, reason: 'missing_header' };
   if (!SIGNATURE.test(header)) return { ok: false, reason: 'malformed_header' };

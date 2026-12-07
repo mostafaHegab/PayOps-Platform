@@ -1,6 +1,11 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { HealthModule, MetricsModule, createLoggerModule } from '@payops/common';
+import {
+  HealthModule,
+  MetricsModule,
+  createLoggerModule,
+  provideTimeoutInterceptor,
+} from '@payops/common';
 import { validateEnv } from './config/env.validation';
 
 @Module({
@@ -10,5 +15,7 @@ import { validateEnv } from './config/env.validation';
     HealthModule,
     MetricsModule,
   ],
+  // Global, so every HTTP route (probes, metrics) is bounded by HANDLER_TIMEOUT_MS.
+  providers: [provideTimeoutInterceptor()],
 })
 export class AppModule {}

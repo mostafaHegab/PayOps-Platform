@@ -15,6 +15,12 @@ export const CONNECTIONS_CHECKING_INTERVAL_MS = 1_000;
  * plain-HTTP server with that option after the base setup has run.
  */
 export class TimedExpressAdapter extends ExpressAdapter {
+  /**
+   * Lets Nest create its server, then replaces the plain-HTTP server with one that sweeps
+   * connections every CONNECTIONS_CHECKING_INTERVAL_MS. HTTPS servers are left as Nest made them.
+   * @param options Nest application options passed to NestFactory.create.
+   * @throws Error if `forceCloseConnections` is set (unsupported, see the comment inside).
+   */
   override initHttpServer(options: NestApplicationOptions): void {
     if (options?.forceCloseConnections) {
       // The base class attaches connection tracking to the server it created; we'd replace

@@ -1,5 +1,5 @@
-import { AppEnv } from '../../config/env';
-import { isSwaggerEnabled } from '../swagger';
+import { AppEnv } from '../../config/enums';
+import { isSwaggerEnabled } from '..';
 
 describe('isSwaggerEnabled', () => {
   it.each([AppEnv.Local, AppEnv.Development, AppEnv.Staging])('serves docs in %s', (env) => {

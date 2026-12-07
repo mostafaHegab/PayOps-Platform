@@ -4,7 +4,8 @@ import { APP_PIPE } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { validateEnv } from '../../../config/env.validation';
 import { extractSignedFields, signWebhook } from '../guards';
-import { WebhooksModule } from '../webhooks.module';
+import { WebhooksController } from '../webhooks.controller';
+import { WebhooksService } from '../webhooks.service';
 
 const SECRET = 'current_secret_0123456789abcdef';
 const PREVIOUS_SECRET = 'previous_secret_0123456789abcdef';
@@ -28,11 +29,16 @@ function sign(body: Record<string, unknown>, secret = SECRET): string {
   return signWebhook(secret, fields);
 }
 
-// Same wiring as AppModule for this route: config (validated), the webhooks module with its
-// guard, and the global ValidationPipe.
+// Same HTTP wiring as AppModule for this route: config (validated), the controller with its
+// guard, and the global ValidationPipe. WebhooksService is mocked: storage and publishing
+// need Postgres and RabbitMQ and are covered by integration tests.
 describe('POST /webhooks/:provider (HTTP)', () => {
   let app: INestApplication;
   let url: string;
+  const store = jest.fn<
+    ReturnType<WebhooksService['store']>,
+    Parameters<WebhooksService['store']>
+  >();
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
@@ -50,15 +56,21 @@ describe('POST /webhooks/:provider (HTTP)', () => {
               RABBITMQ_PASSWORD: 'mq-test',
             }),
         }),
-        WebhooksModule,
       ],
+      controllers: [WebhooksController],
       providers: [
+        { provide: WebhooksService, useValue: { store } },
         { provide: APP_PIPE, useValue: new ValidationPipe({ whitelist: true, transform: true }) },
       ],
     }).compile();
     app = moduleRef.createNestApplication({ logger: false });
     await app.listen(0);
     url = `${await app.getUrl()}/webhooks/mockpay`;
+  });
+
+  beforeEach(() => {
+    store.mockReset();
+    store.mockResolvedValue({ isDuplicate: false });
   });
 
   afterAll(() => app.close());
@@ -77,6 +89,58 @@ describe('POST /webhooks/:provider (HTTP)', () => {
     const res = await post(EVENT, sign(EVENT));
     expect(res.status).toBe(202);
     await expect(res.json()).resolves.toEqual({ status: 'accepted' });
+  });
+
+  it('passes the provider and the validated event to the service', async () => {
+    await post(EVENT, sign(EVENT));
+    expect(store).toHaveBeenCalledTimes(1);
+    expect(store).toHaveBeenCalledWith(
+      'mockpay',
+      expect.objectContaining({
+        merchantId: EVENT.merchant_id,
+        transactionId: EVENT.transaction_id,
+        operation: EVENT.operation,
+        status: EVENT.status,
+        amountMinor: EVENT.amount_minor,
+        currency: EVENT.currency,
+        merchantOrderId: EVENT.merchant_order_id,
+        eventId: EVENT.event_id,
+        occurredAt: EVENT.occurred_at,
+      }),
+      expect.any(String),
+    );
+  });
+
+  it('maps the snake_case JSON keys to camelCase properties without keeping the originals', async () => {
+    await post(EVENT, sign(EVENT));
+    const dto = store.mock.calls[0]?.[1];
+    for (const key of [
+      'merchant_id',
+      'transaction_id',
+      'amount_minor',
+      'event_id',
+      'occurred_at',
+    ]) {
+      expect(dto).not.toHaveProperty(key);
+    }
+  });
+
+  it('answers 200 "duplicate" when the event was already stored', async () => {
+    store.mockResolvedValue({ isDuplicate: true });
+    const res = await post(EVENT, sign(EVENT));
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toEqual({ status: 'duplicate' });
+  });
+
+  it('strips unknown fields before they reach the service', async () => {
+    const body = { ...EVENT, new_provider_field: 'x' };
+    await post(body, sign(body));
+    expect(store.mock.calls[0]?.[1]).not.toHaveProperty('new_provider_field');
+  });
+
+  it('answers 500 when storing fails, so the provider retries', async () => {
+    store.mockRejectedValue(new Error('db down'));
+    expect((await post(EVENT, sign(EVENT))).status).toBe(500);
   });
 
   it('accepts an event signed with the previous secret (rotation)', async () => {
@@ -100,6 +164,7 @@ describe('POST /webhooks/:provider (HTTP)', () => {
     it.each(cases)('%s -> 401', async (_label, send) => {
       const res = await send();
       expect(res.status).toBe(401);
+      expect(store).not.toHaveBeenCalled();
       await expect(res.json()).resolves.toEqual({
         statusCode: 401,
         message: 'Invalid webhook signature',
@@ -118,6 +183,7 @@ describe('POST /webhooks/:provider (HTTP)', () => {
       const body = { ...EVENT, ...change };
       const res = await post(body, sign(body));
       expect(res.status).toBe(400);
+      expect(store).not.toHaveBeenCalled();
     });
   });
 

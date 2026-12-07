@@ -1,4 +1,5 @@
 import type { Server } from 'node:http';
+import type { ConfigService } from '@nestjs/config';
 
 export interface HttpServerTimeouts {
   headersTimeoutMs: number;
@@ -23,4 +24,18 @@ export function applyHttpServerTimeouts(server: Server, timeouts: HttpServerTime
   server.headersTimeout = timeouts.headersTimeoutMs;
   server.requestTimeout = timeouts.requestTimeoutMs;
   server.keepAliveTimeout = timeouts.keepAliveTimeoutMs;
+}
+
+/**
+ * Reads the HTTP_*_TIMEOUT_MS settings (HttpTimeoutsEnvironmentVariables) from config.
+ * @param config The app's ConfigService; the env must include HttpTimeoutsEnvironmentVariables.
+ * @returns The timeouts in the shape applyHttpServerTimeouts expects.
+ * @throws Error if a setting is missing (the env class wasn't mixed in).
+ */
+export function readHttpServerTimeouts(config: ConfigService): HttpServerTimeouts {
+  return {
+    headersTimeoutMs: config.getOrThrow<number>('HTTP_HEADERS_TIMEOUT_MS'),
+    requestTimeoutMs: config.getOrThrow<number>('HTTP_REQUEST_TIMEOUT_MS'),
+    keepAliveTimeoutMs: config.getOrThrow<number>('HTTP_KEEP_ALIVE_TIMEOUT_MS'),
+  };
 }

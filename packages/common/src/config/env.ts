@@ -3,26 +3,7 @@
 import 'reflect-metadata';
 import { plainToInstance } from 'class-transformer';
 import { IsEnum, IsString, validateSync } from 'class-validator';
-
-/** Which deployment this is. Drives our own config (URLs, feature flags, log levels). */
-export enum AppEnv {
-  Local = 'local',
-  Development = 'development',
-  Staging = 'staging',
-  PreProduction = 'pre-production',
-  Production = 'production',
-}
-
-/**
- * Runtime mode for Node libraries (Express, etc.), which only optimise and hide error
- * details when NODE_ENV === 'production'. Kept separate from AppEnv so staging and
- * pre-production behave exactly like production. 'test' is what Jest sets.
- */
-export enum NodeEnv {
-  Development = 'development',
-  Test = 'test',
-  Production = 'production',
-}
+import { AppEnv, NodeEnv } from './enums';
 
 /** Deployed environments must run Node in production mode to mirror production. */
 const PRODUCTION_LIKE: ReadonlySet<AppEnv> = new Set([
