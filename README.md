@@ -36,8 +36,20 @@ Requirements: Node.js 26 (see `.nvmrc`) and pnpm 12.
 pnpm install
 cp services/webhook-api/.env.example services/webhook-api/.env     # synthetic values only
 cp services/ledger-worker/.env.example services/ledger-worker/.env
+pnpm compose:infra up -d   # infrastructure only (see Compose below)
 pnpm start:dev                     # or one service: pnpm start:dev webhook-api
 ```
+
+Each service validates its settings at startup and refuses to start if one is missing or
+invalid. Besides its own settings, each service reads connection settings for PostgreSQL
+(`POSTGRES_HOST`, `_PORT`, `_USER`, `_PASSWORD`, `_DB`), Redis (`REDIS_HOST`, `_PORT`) and
+RabbitMQ (`RABBITMQ_HOST`, `_PORT`, `_USER`, `_PASSWORD`, `_VHOST`). The passwords,
+`POSTGRES_USER` and `POSTGRES_DB` have no default; everything else defaults to a local run.
+Each service has its own database and role (`webhook_api`, `ledger_worker`).
+`.env.example` points at the Compose containers (PostgreSQL on host port `54321`). The
+services validate these settings but don't
+open connections yet; storage and the queue consumer are planned. If your `.env` predates
+these settings, copy the connection block from `.env.example`.
 
 | Service       | URL                                               |
 | ------------- | ------------------------------------------------- |
@@ -85,8 +97,12 @@ Run every command below from the repository root: services include the shared
 docker build -f services/webhook-api/Dockerfile -t payops/webhook-api .
 docker build -f services/ledger-worker/Dockerfile -t payops/ledger-worker .
 
-docker run --rm -p 3000:3000 -e WEBHOOK_SIGNING_SECRET=change-me-local-only payops/webhook-api
-docker run --rm -p 3001:3001 payops/ledger-worker
+docker run --rm -p 3000:3000 -e WEBHOOK_SIGNING_SECRET=change-me-local-only \
+  -e POSTGRES_USER=webhook_api -e POSTGRES_PASSWORD=webhook-api-local -e POSTGRES_DB=webhook_api \
+  -e RABBITMQ_PASSWORD=payops-local payops/webhook-api
+docker run --rm -p 3001:3001 \
+  -e POSTGRES_USER=ledger_worker -e POSTGRES_PASSWORD=ledger-worker-local -e POSTGRES_DB=ledger_worker \
+  -e RABBITMQ_PASSWORD=payops-local payops/ledger-worker
 ```
 
 The image sets `NODE_ENV=production`. `APP_ENV` defaults to `local`; set it for each deployment.
@@ -120,6 +136,9 @@ docker run --rm -it -p 3001:3001 \
 - `.env` is read when the app starts. After editing it, restart the container.
 - Variables passed with `-e` override `.env`. `NODE_ENV` is always `development` in this image.
 - If `.env` sets a different `PORT`, change the `-p` mapping to match (`-p <PORT>:<PORT>`).
+- Inside a container, `localhost` is the container itself. To reach the Compose
+  infrastructure from a container started with `docker run`, override the hosts, for example
+  `-e POSTGRES_HOST=host.docker.internal`. Or use Compose for everything.
 
 - **PowerShell:** end continued lines with a backtick instead of `\`, or put each command on
   one line.
@@ -128,6 +147,91 @@ docker run --rm -it -p 3001:3001 \
 - Only `src/` is mounted. After changing `packages/common`, dependencies or config files
   (`package.json`, `tsconfig*.json`), rebuild the image.
 - For a one-off change, add `-e` without editing `.env` (for example `-e LOG_LEVEL=debug`).
+
+### Compose: full local stack
+
+`compose.yaml` runs both services (production `runtime` target) with PostgreSQL 18, Redis 8
+and RabbitMQ 4. Every container has a healthcheck, and the services start only after their
+dependencies report healthy.
+
+```bash
+cp services/webhook-api/.env.example services/webhook-api/.env     # if not done yet
+cp services/ledger-worker/.env.example services/ledger-worker/.env
+pnpm compose:app up -d --build
+pnpm compose ps                              # wait until every STATUS shows (healthy)
+pnpm compose logs -f webhook-api
+pnpm compose down                            # keeps data; `down -v` also deletes the volumes
+
+# Selective startup (profiles):
+pnpm compose:infra up -d                     # postgres + redis + rabbitmq
+pnpm compose --profile postgres up -d        # one service
+pnpm compose --profile postgres --profile redis up -d
+```
+
+| Service       | Container              | Host address                                                                | Healthcheck                                    |
+| ------------- | ---------------------- | --------------------------------------------------------------------------- | ---------------------------------------------- |
+| Webhook API   | `payops-webhook-api`   | `http://localhost:3000`                                                     | `GET /readyz` (Node `fetch`)                   |
+| Ledger worker | `payops-ledger-worker` | `http://localhost:3001`                                                     | `GET /readyz` (Node `fetch`)                   |
+| PostgreSQL    | `payops-postgres`      | `localhost:54321` (admin user/password/db `payops`/`payops-local`/`payops`) | `pg_isready` over TCP                          |
+| Redis         | `payops-redis`         | `localhost:6379`                                                            | `redis-cli ping` returns `PONG`                |
+| RabbitMQ      | `payops-rabbitmq`      | `localhost:5672`; management UI `http://localhost:15672`                    | `rabbitmq-diagnostics check_port_connectivity` |
+
+- Services read their `.env` (required) and Compose then pins `NODE_ENV=production` and
+  `PORT`. Change ports in `compose.yaml`, not in `.env`.
+- **Database per service.** On first start, `infra/postgres/initdb/01-service-databases.sh`
+  creates a database and login role for each service:
+
+  | Service       | Database / role | Password (default)    |
+  | ------------- | --------------- | --------------------- |
+  | Webhook API   | `webhook_api`   | `webhook-api-local`   |
+  | Ledger worker | `ledger_worker` | `ledger-worker-local` |
+
+  A role can connect only to its own database. The admin user (`payops`) is for you and
+  tooling, not for the services.
+
+- Init scripts run only when the data volume is empty. After changing the script (or if you
+  started PostgreSQL before it existed), recreate the volume: `pnpm compose down -v`, then
+  `pnpm compose:infra up -d`. This deletes all local data.
+- Credentials are synthetic defaults. Override them with `POSTGRES_USER`, `POSTGRES_PASSWORD`,
+  `POSTGRES_DB` (admin), `WEBHOOK_API_DB_PASSWORD`, `LEDGER_WORKER_DB_PASSWORD`,
+  `RABBITMQ_USER` and `RABBITMQ_PASSWORD` in a git-ignored `.env` in the repo root. If you
+  change a service's database password, update its `services/<name>/.env` to match.
+- Compose overrides the services' `POSTGRES_*`, `REDIS_*` and `RABBITMQ_*` settings with
+  container hostnames and ports (`postgres:5432`, `redis:6379`, `rabbitmq:5672`) and the same
+  credentials as the infrastructure containers. `localhost:54321` from `.env` is only for
+  processes on your machine.
+- Containers have fixed names (`docker logs payops-postgres`), so `pnpm compose up --scale`
+  doesn't work for these services.
+- Infrastructure ports listen on `127.0.0.1` only. PostgreSQL and RabbitMQ data live in named
+  volumes; Redis has no volume because it holds only rebuildable data.
+
+### Compose: local development in watch mode
+
+`compose.dev.yaml` is layered on `compose.yaml`. It runs both services from the `dev` target
+(`nest start --watch`, `NODE_ENV=development`); the infrastructure, healthchecks and
+connection settings are the same as above.
+
+```bash
+pnpm compose:dev up --build --watch   # infra + apps, apps in watch mode
+pnpm compose:dev down
+```
+
+`--watch` keeps the stack in sync with your files:
+
+| You change                                                                                      | What happens                                                                |
+| ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `services/<name>/src/**`                                                                        | The file is copied into the container; Nest recompiles and restarts the app |
+| `packages/common/src/**`, a `package.json`, `pnpm-lock.yaml`, `tsconfig*.json`, `nest-cli.json` | The image is rebuilt and the container recreated                            |
+| `services/<name>/.env`                                                                          | Nothing; run `pnpm compose:dev up -d <service>` to recreate it              |
+
+- Files are copied in, not bind-mounted, so changes are detected reliably on Docker Desktop
+  (Windows and macOS). Tests, `dist/` and `node_modules/` are never copied (`.dockerignore`).
+- The first start takes longer (Nx builds `packages/common`, then Nest compiles), so the
+  services may take up to two minutes to report healthy.
+- The dev stack uses the same container names and volumes as the production-image stack;
+  run one at a time.
+- To avoid repeating `-f`, set `COMPOSE_FILE=compose.yaml:compose.dev.yaml` (use `;` as the
+  separator on Windows) in your shell or in the git-ignored root `.env`.
 
 ## Webhook API
 
@@ -163,6 +267,7 @@ apps/ops-console/       Ops console and Copilot UI           (planned)
 services/ai-copilot/    AI Copilot and MCP server            (planned)
 services/wallet/        Wallets and transfers                (planned)
 evals/                  Golden datasets and eval runner      (planned)
+infra/postgres/initdb/  PostgreSQL init scripts (database per service)
 infra/helm/             Helm chart                           (planned)
 docs/adr/               Architecture decision records
 packages/common/        Shared NestJS code: env, logging, Swagger, health, metrics

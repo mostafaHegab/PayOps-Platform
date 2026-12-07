@@ -1,0 +1,211 @@
+# Local stack: webhook-api, ledger-worker, PostgreSQL, Redis, RabbitMQ.
+# Services are tagged with profiles so you can start only what you need:
+#
+#   pnpm compose:infra up -d                   # postgres + redis + rabbitmq
+#   pnpm compose --profile postgres up -d      # postgres only
+#   pnpm compose --profile postgres --profile redis up -d
+#   pnpm compose:app up -d --build             # everything (infra + apps)
+#
+# (pnpm compose:infra / compose:app are defined in package.json)
+# Bare `pnpm compose up` starts nothing: at least one profile must be active.
+#
+# Synthetic, local-only credentials. Override any ${VAR:-default} below from a git-ignored
+# .env file in the repo root (Compose reads it automatically for interpolation).
+
+name: payops
+# container_name gives fixed names (docker logs payops-postgres) but means one container per
+# service: `docker compose up --scale` won't work for services that set it.
+
+x-node-healthcheck: &node-healthcheck
+  # The runtime image (node:slim) has no curl/wget, so probe with Node's built-in fetch.
+  # 127.0.0.1, not localhost: localhost may resolve to ::1 first. AbortSignal.timeout keeps
+  # a hung request from outliving the healthcheck's own timeout.
+  interval: 10s
+  timeout: 3s
+  retries: 3
+  start_period: 20s
+  start_interval: 2s
+
+services:
+  # ---- Applications -------------------------------------------------------------------
+  webhook-api:
+    build:
+      context: . # repo root: the service imports packages/common
+      dockerfile: services/webhook-api/Dockerfile
+      target: runtime
+    image: payops/webhook-api:local
+    profiles: [app, webhook-api]
+    container_name: payops-webhook-api
+    # Same settings file as `pnpm start:dev` (copy it from .env.example first).
+    env_file:
+      - path: services/webhook-api/.env
+        required: true
+    # `environment` overrides env_file. PORT is pinned so the port mapping and healthcheck
+    # below always match; NODE_ENV matches what the runtime image is built for.
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      # Container-network hostnames (Compose service names) and container ports, not the
+      # localhost/54321 values from .env. Credentials match the infrastructure containers.
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      # Each service has its own database and role (created by infra/postgres/initdb).
+      POSTGRES_USER: webhook_api
+      POSTGRES_PASSWORD: ${WEBHOOK_API_DB_PASSWORD:-webhook-api-local}
+      POSTGRES_DB: webhook_api
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER:-payops}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-payops-local}
+      RABBITMQ_VHOST: /
+    ports:
+      - '3000:3000'
+    depends_on:
+      # service_healthy waits for the healthcheck, not just for the container to start.
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      <<: *node-healthcheck
+      # /readyz, not /healthz: "healthy" here gates traffic and dependants, which is readiness.
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/readyz',{signal:AbortSignal.timeout(2000)}).then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+    restart: unless-stopped
+
+  ledger-worker:
+    build:
+      context: .
+      dockerfile: services/ledger-worker/Dockerfile
+      target: runtime
+    image: payops/ledger-worker:local
+    profiles: [app, ledger-worker]
+    container_name: payops-ledger-worker
+    env_file:
+      - path: services/ledger-worker/.env
+        required: true
+    environment:
+      NODE_ENV: production
+      PORT: 3001
+      # Container-network hostnames (Compose service names) and container ports, not the
+      # localhost/54321 values from .env. Credentials match the infrastructure containers.
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ledger_worker
+      POSTGRES_PASSWORD: ${LEDGER_WORKER_DB_PASSWORD:-ledger-worker-local}
+      POSTGRES_DB: ledger_worker
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER:-payops}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-payops-local}
+      RABBITMQ_VHOST: /
+    ports:
+      - '3001:3001' # probes and metrics only
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      <<: *node-healthcheck
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3001/readyz',{signal:AbortSignal.timeout(2000)}).then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+    restart: unless-stopped
+
+  # ---- Infrastructure -----------------------------------------------------------------
+  postgres:
+    image: postgres:18-alpine
+    profiles: [infra, postgres]
+    container_name: payops-postgres
+    environment:
+      # Admin (superuser) account: for you and tooling, not for the services.
+      POSTGRES_USER: ${POSTGRES_USER:-payops}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-payops-local}
+      POSTGRES_DB: ${POSTGRES_DB:-payops}
+      # Read by infra/postgres/initdb to create one database + role per service.
+      WEBHOOK_API_DB_PASSWORD: ${WEBHOOK_API_DB_PASSWORD:-webhook-api-local}
+      LEDGER_WORKER_DB_PASSWORD: ${LEDGER_WORKER_DB_PASSWORD:-ledger-worker-local}
+    ports:
+      # Host 54321 (not 5432) so it doesn't clash with a Postgres installed on your machine.
+      # Host-only: reachable from your tools, not from the LAN. Containers still use 5432.
+      - '127.0.0.1:54321:5432'
+    volumes:
+      # Postgres 18 images keep data in a versioned subfolder; mount the parent.
+      - postgres-data:/var/lib/postgresql
+      # Init scripts run only on first start with an empty volume (see the script header).
+      - ./infra/postgres/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # -h 127.0.0.1 forces TCP. During first-time init the entrypoint runs a temporary
+      # server on the Unix socket only; a socket check would pass before init finishes.
+      # Because of that, healthy also means the init scripts (service databases) have run.
+      # $$ escapes Compose interpolation, so the shell in the container expands the vars.
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+      start_interval: 2s
+    restart: unless-stopped
+
+  redis:
+    image: redis:8-alpine
+    profiles: [infra, redis]
+    container_name: payops-redis
+    ports:
+      - '127.0.0.1:6379:6379'
+    # No volume: Redis holds only rebuildable data (cache, rate limits), never money state.
+    healthcheck:
+      # redis-cli exits 0 even on an error reply (e.g. LOADING), so check for PONG itself.
+      test: ['CMD-SHELL', 'redis-cli ping | grep -q PONG']
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+      start_interval: 2s
+    restart: unless-stopped
+
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    profiles: [infra, rabbitmq]
+    container_name: payops-rabbitmq
+    # RabbitMQ names its data directory after the node (rabbit@<hostname>). A fixed hostname
+    # keeps queues and messages on the volume across container re-creation.
+    hostname: rabbitmq
+    environment:
+      # The default 'guest' user may only connect from localhost inside the container, so
+      # the services (other containers) need a real user.
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-payops}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-payops-local}
+    ports:
+      - '127.0.0.1:5672:5672' # AMQP
+      - '127.0.0.1:15672:15672' # management UI
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      # Stronger than `ping` (which only proves the Erlang node is up): checks that the
+      # AMQP listener actually accepts TCP connections.
+      test: ['CMD', 'rabbitmq-diagnostics', '-q', 'check_port_connectivity']
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 40s
+      start_interval: 5s
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+  rabbitmq-data:

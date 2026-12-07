@@ -13,6 +13,10 @@
     "lint": "eslint scripts eslint.config.mjs && node scripts/nx-run.mjs lint",
     "test": "node scripts/nx-run.mjs test",
     "test:integration": "node scripts/nx-run.mjs test:integration",
+    "compose": "docker compose",
+    "compose:infra": "docker compose --profile infra",
+    "compose:app": "docker compose --profile infra --profile app",
+    "compose:dev": "docker compose -f compose.yaml -f compose.dev.yaml --profile infra --profile app",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },

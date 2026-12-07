@@ -44,6 +44,10 @@ describe('POST /webhooks/:provider (HTTP)', () => {
             validateEnv({
               WEBHOOK_SIGNING_SECRET: SECRET,
               WEBHOOK_SIGNING_SECRET_PREVIOUS: PREVIOUS_SECRET,
+              POSTGRES_USER: 'webhook_api',
+              POSTGRES_PASSWORD: 'pg-test',
+              POSTGRES_DB: 'webhook_api',
+              RABBITMQ_PASSWORD: 'mq-test',
             }),
         }),
         WebhooksModule,

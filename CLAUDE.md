@@ -74,7 +74,14 @@ Node 26 LTS, pnpm workspaces, Nx (package-based) for task running and caching.
 
 ```bash
 pnpm install                  # install all workspace deps
-docker compose up -d          # start the full local stack
+pnpm compose:infra up -d                        # postgres + redis + rabbitmq
+pnpm compose --profile postgres up -d           # one infra service
+pnpm compose --profile postgres --profile redis up -d
+pnpm compose:app up -d --build                  # everything (infra + apps, production images)
+pnpm compose:dev up --build --watch             # everything, apps in watch mode
+pnpm compose down                               # stop; named volumes (data) are kept
+pnpm compose down -v                            # stop and delete the data volumes
+# bare `pnpm compose up` starts nothing — at least one profile must be active
 pnpm start:dev                # all services in watch mode
 pnpm start                    # build, then run all services from dist
 pnpm build                    # nx run-many -t build

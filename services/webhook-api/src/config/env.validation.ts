@@ -1,11 +1,24 @@
-import { BaseEnvironmentVariables, createEnvValidator } from '@payops/common';
+import {
+  BaseEnvironmentVariables,
+  PostgresEnvironmentVariables,
+  RabbitMqEnvironmentVariables,
+  RedisEnvironmentVariables,
+  createEnvValidator,
+  mixEnv,
+} from '@payops/common';
 import { IsInt, IsOptional, IsString, Max, Min, MinLength } from 'class-validator';
 
-// APP_ENV, NODE_ENV and LOG_LEVEL (and the NODE_ENV=production rule) come from the base class.
+// APP_ENV, NODE_ENV and LOG_LEVEL (and the NODE_ENV=production rule) come from the base class;
+// POSTGRES_*, REDIS_* and RABBITMQ_* connection settings come from the @payops/common mixins.
 // Every field needs an explicit type annotation: emitDecoratorMetadata only records
 // `design:type` from annotations, and enableImplicitConversion relies on it to turn
 // env strings like "3000" into numbers. `PORT = 3000` alone records `Object`.
-export class EnvironmentVariables extends BaseEnvironmentVariables {
+export class EnvironmentVariables
+  extends mixEnv(BaseEnvironmentVariables)
+    .with(PostgresEnvironmentVariables)
+    .with(RedisEnvironmentVariables)
+    .with(RabbitMqEnvironmentVariables).result
+{
   @IsInt()
   @Min(1)
   @Max(65535)
