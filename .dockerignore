@@ -1,15 +1,77 @@
 # Build context is the repo root (services import packages/*). Keep it small and free of
 # secrets and host-specific files: everything is installed and built inside the image.
+# Only what `pnpm install` + `nest build` + `pnpm start:dev` need is sent: the workspace
+# manifests (package.json, pnpm-*.yaml, nx.json, tsconfig*.json), scripts/nx-run.mjs and
+# each project's src/ and build config.
+
+# ---- Dependencies and build output (rebuilt inside the image) ------------------------
 **/node_modules
+.pnpm-store
 **/dist
 **/coverage
 **/*.tsbuildinfo
 .nx
-.git
-.husky
-.vscode
+
+# ---- Secrets (mounted at runtime, never baked in) -------------------------------------
 **/.env
 **/.env.*
 !**/.env.example
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+
+# ---- VCS, git hooks, editors, OS, Claude Code -----------------------------------------
+.git
+.gitattributes
+.gitignore
+.husky
+.vscode
+.idea
+.claude
+**/.DS_Store
+**/Thumbs.db
+
+# ---- Lint / format / editor config (not used by `nest build`) -------------------------
+eslint.config.mjs
+**/eslint.config.*
+.prettierrc
+.prettierignore
+.editorconfig
+# .nvmrc stays: nx.json lists it in sharedGlobals, and the dev image runs Nx.
+
+# ---- Tests (excluded from tsconfig.build.json; dev image mounts src/ anyway) ----------
+**/__tests__
+**/test
+**/jest.config.*
+**/*.spec.ts
+**/*.e2e-spec.ts
+
+# ---- Docker and deployment files ------------------------------------------------------
 **/Dockerfile
+**/Dockerfile.*
+**/*.dockerignore
 .dockerignore
+**/docker-compose*.yml
+**/docker-compose*.yaml
+**/compose*.yml
+**/compose*.yaml
+infra
+.github
+
+# ---- Repo scripts: keep only the task runner used by `pnpm start:dev` -----------------
+scripts/*
+!scripts/nx-run.mjs
+
+# ---- Docs, evals, notes ----------------------------------------------------------------
+docs
+evals
+**/*.md
+
+# ---- Logs and Python tooling caches (services/ai-copilot) ------------------------------
+**/*.log
+**/__pycache__
+**/.venv
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
