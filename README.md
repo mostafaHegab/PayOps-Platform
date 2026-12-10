@@ -264,6 +264,11 @@ pnpm compose:dev down
   without being published; in rare failures (commit fails after the confirm) it is published
   twice, so consumers must deduplicate on the message id. The transactional outbox, which
   removes the broker call from the transaction, is planned.
+- **Skipping the signature check (local testing only):** set
+  `WEBHOOK_SIGNATURE_CHECK_DISABLED=true` in `services/webhook-api/.env` to accept unsigned
+  webhooks; bodies are still validated (400). The service refuses to start with it unless
+  `APP_ENV=local`, and logs a warning at startup and on every skipped check. A running
+  Compose container reads `.env` only when it's created: recreate it after changing the value.
 
 Integration tests run against the Compose infrastructure (migrations applied):
 

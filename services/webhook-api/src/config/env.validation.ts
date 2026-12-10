@@ -1,4 +1,5 @@
 import {
+  AppEnv,
   BaseEnvironmentVariables,
   HttpTimeoutsEnvironmentVariables,
   PostgresEnvironmentVariables,
@@ -6,9 +7,12 @@ import {
   RedisEnvironmentVariables,
   checkHttpTimeouts,
   createEnvValidator,
+  OnlyWhenAppEnv,
   mixEnv,
+  parseBooleanEnv,
 } from '@payops/common';
-import { IsInt, IsOptional, IsString, Max, Min, MinLength } from 'class-validator';
+import { Transform } from 'class-transformer';
+import { IsBoolean, IsInt, IsOptional, IsString, Max, Min, MinLength } from 'class-validator';
 
 // APP_ENV, NODE_ENV and LOG_LEVEL (and the NODE_ENV=production rule) come from the base class;
 // POSTGRES_*, REDIS_*, RABBITMQ_* and the HTTP timeouts (HANDLER_TIMEOUT_MS, HTTP_*_TIMEOUT_MS)
@@ -37,6 +41,16 @@ export class EnvironmentVariables
   @IsString()
   @MinLength(16)
   WEBHOOK_SIGNING_SECRET_PREVIOUS?: string;
+
+  /**
+   * LOCAL TESTING ONLY. When true, WebhookSignatureGuard lets unsigned or wrongly signed
+   * requests through (bodies are still validated). Startup fails if it's true and APP_ENV
+   * isn't `local`, so a copied .env or values file can't turn it on in a real deployment.
+   */
+  @Transform(parseBooleanEnv)
+  @IsBoolean()
+  @OnlyWhenAppEnv(AppEnv.Local)
+  WEBHOOK_SIGNATURE_CHECK_DISABLED: boolean = false;
 }
 
 /** Fail fast at boot if the environment is misconfigured. */

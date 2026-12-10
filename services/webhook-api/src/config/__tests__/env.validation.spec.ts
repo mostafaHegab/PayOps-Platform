@@ -79,6 +79,48 @@ describe('validateEnv', () => {
     });
   });
 
+  describe('WEBHOOK_SIGNATURE_CHECK_DISABLED', () => {
+    it('defaults to false', () => {
+      expect(validateEnv({ ...REQUIRED }).WEBHOOK_SIGNATURE_CHECK_DISABLED).toBe(false);
+    });
+
+    // Parsing rules are tested with parseBooleanEnv in @payops/common; this checks it's wired.
+    it('parses "false" as false and rejects values other than true/false', () => {
+      expect(
+        validateEnv({ ...REQUIRED, WEBHOOK_SIGNATURE_CHECK_DISABLED: 'false' })
+          .WEBHOOK_SIGNATURE_CHECK_DISABLED,
+      ).toBe(false);
+      expect(() => validateEnv({ ...REQUIRED, WEBHOOK_SIGNATURE_CHECK_DISABLED: 'yes' })).toThrow(
+        /WEBHOOK_SIGNATURE_CHECK_DISABLED/,
+      );
+    });
+
+    it.each(['development', 'staging', 'pre-production', 'production'])(
+      'refuses to start with the check disabled when APP_ENV=%s',
+      (appEnv) => {
+        expect(() =>
+          validateEnv({
+            ...REQUIRED,
+            APP_ENV: appEnv,
+            NODE_ENV: appEnv === 'development' ? 'development' : 'production',
+            WEBHOOK_SIGNATURE_CHECK_DISABLED: 'true',
+          }),
+        ).toThrow(/WEBHOOK_SIGNATURE_CHECK_DISABLED.*onlyWhenAppEnv:local/);
+      },
+    );
+
+    it('allows false in every environment', () => {
+      expect(() =>
+        validateEnv({
+          ...REQUIRED,
+          APP_ENV: 'production',
+          NODE_ENV: 'production',
+          WEBHOOK_SIGNATURE_CHECK_DISABLED: 'false',
+        }),
+      ).not.toThrow();
+    });
+  });
+
   // The rules themselves are tested with the mixin in @payops/common.
   describe('timeouts', () => {
     it('includes the shared HTTP timeouts and their cross-field check', () => {

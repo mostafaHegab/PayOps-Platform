@@ -29,43 +29,70 @@ function sign(body: Record<string, unknown>, secret = SECRET): string {
   return signWebhook(secret, fields);
 }
 
-// Same HTTP wiring as AppModule for this route: config (validated), the controller with its
-// guard, and the global ValidationPipe. WebhooksService is mocked: storage and publishing
-// need Postgres and RabbitMQ and are covered by integration tests.
+type StoreMock = jest.Mock<
+  ReturnType<WebhooksService['store']>,
+  Parameters<WebhooksService['store']>
+>;
+
+/** Typed mock for WebhooksService.store (an untyped jest.fn() is Mock<any>). */
+const newStoreMock = (): StoreMock =>
+  jest.fn<ReturnType<WebhooksService['store']>, Parameters<WebhooksService['store']>>();
+
+/**
+ * Same HTTP wiring as AppModule for this route: config (validated), the controller with its
+ * guard, and the global ValidationPipe. WebhooksService is mocked: storage and publishing
+ * need Postgres and RabbitMQ and are covered by integration tests.
+ */
+async function createApp(
+  store: StoreMock,
+  extraEnv: Record<string, string> = {},
+): Promise<{ app: INestApplication; url: string }> {
+  const moduleRef = await Test.createTestingModule({
+    imports: [
+      ConfigModule.forRoot({
+        isGlobal: true,
+        ignoreEnvFile: true,
+        validate: () =>
+          validateEnv({
+            WEBHOOK_SIGNING_SECRET: SECRET,
+            WEBHOOK_SIGNING_SECRET_PREVIOUS: PREVIOUS_SECRET,
+            POSTGRES_USER: 'webhook_api',
+            POSTGRES_PASSWORD: 'pg-test',
+            POSTGRES_DB: 'webhook_api',
+            RABBITMQ_PASSWORD: 'mq-test',
+            ...extraEnv,
+          }),
+      }),
+    ],
+    controllers: [WebhooksController],
+    providers: [
+      { provide: WebhooksService, useValue: { store } },
+      { provide: APP_PIPE, useValue: new ValidationPipe({ whitelist: true, transform: true }) },
+    ],
+  }).compile();
+  const app = moduleRef.createNestApplication({ logger: false });
+  await app.listen(0);
+  return { app, url: `${await app.getUrl()}/webhooks/mockpay` };
+}
+
+/** POSTs `body` as JSON, with the signature header only when one is given. */
+const postTo = (url: string, body: unknown, signature?: string) =>
+  fetch(url, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      ...(signature === undefined ? {} : { 'x-payment-signature': signature }),
+    },
+    body: JSON.stringify(body),
+  });
+
 describe('POST /webhooks/:provider (HTTP)', () => {
   let app: INestApplication;
   let url: string;
-  const store = jest.fn<
-    ReturnType<WebhooksService['store']>,
-    Parameters<WebhooksService['store']>
-  >();
+  const store: StoreMock = newStoreMock();
 
   beforeAll(async () => {
-    const moduleRef = await Test.createTestingModule({
-      imports: [
-        ConfigModule.forRoot({
-          isGlobal: true,
-          ignoreEnvFile: true,
-          validate: () =>
-            validateEnv({
-              WEBHOOK_SIGNING_SECRET: SECRET,
-              WEBHOOK_SIGNING_SECRET_PREVIOUS: PREVIOUS_SECRET,
-              POSTGRES_USER: 'webhook_api',
-              POSTGRES_PASSWORD: 'pg-test',
-              POSTGRES_DB: 'webhook_api',
-              RABBITMQ_PASSWORD: 'mq-test',
-            }),
-        }),
-      ],
-      controllers: [WebhooksController],
-      providers: [
-        { provide: WebhooksService, useValue: { store } },
-        { provide: APP_PIPE, useValue: new ValidationPipe({ whitelist: true, transform: true }) },
-      ],
-    }).compile();
-    app = moduleRef.createNestApplication({ logger: false });
-    await app.listen(0);
-    url = `${await app.getUrl()}/webhooks/mockpay`;
+    ({ app, url } = await createApp(store));
   });
 
   beforeEach(() => {
@@ -75,15 +102,7 @@ describe('POST /webhooks/:provider (HTTP)', () => {
 
   afterAll(() => app.close());
 
-  const post = (body: unknown, signature?: string) =>
-    fetch(url, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        ...(signature === undefined ? {} : { 'x-payment-signature': signature }),
-      },
-      body: JSON.stringify(body),
-    });
+  const post = (body: unknown, signature?: string) => postTo(url, body, signature);
 
   it('accepts a correctly signed event', async () => {
     const res = await post(EVENT, sign(EVENT));
@@ -190,5 +209,39 @@ describe('POST /webhooks/:provider (HTTP)', () => {
   it('checks the signature before the body: invalid body without signature is 401, not 400', async () => {
     const res = await post({ ...EVENT, currency: 'EUR' });
     expect(res.status).toBe(401);
+  });
+});
+
+// WEBHOOK_SIGNATURE_CHECK_DISABLED=true (allowed only with APP_ENV=local, the default here).
+describe('POST /webhooks/:provider with the signature check disabled (HTTP)', () => {
+  let app: INestApplication;
+  let url: string;
+  const store: StoreMock = newStoreMock();
+
+  beforeAll(async () => {
+    ({ app, url } = await createApp(store, { WEBHOOK_SIGNATURE_CHECK_DISABLED: 'true' }));
+  });
+
+  beforeEach(() => {
+    store.mockReset();
+    store.mockResolvedValue({ isDuplicate: false });
+  });
+
+  afterAll(() => app.close());
+
+  it('accepts an event with no signature header', async () => {
+    expect((await postTo(url, EVENT)).status).toBe(202);
+    expect(store).toHaveBeenCalledTimes(1);
+  });
+
+  it('accepts an event with a wrong signature', async () => {
+    expect((await postTo(url, EVENT, sign(EVENT, 'wrong_secret_0123456789abcdef'))).status).toBe(
+      202,
+    );
+  });
+
+  it('still validates the body (400)', async () => {
+    expect((await postTo(url, { ...EVENT, currency: 'EUR' })).status).toBe(400);
+    expect(store).not.toHaveBeenCalled();
   });
 });

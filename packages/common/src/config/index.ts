@@ -1,5 +1,7 @@
 export * from './enums';
 export * from './env';
+export { parseBooleanEnv } from './env-parsers';
+export { OnlyWhenAppEnv } from './env-validators';
 export {
   mixEnv,
   PostgresEnvironmentVariables,
