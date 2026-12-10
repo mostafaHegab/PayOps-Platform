@@ -14,7 +14,7 @@ It is a learning project, built in phases over a 32-week roadmap. All data is sy
 | Component                    | Path                      | Status                                                                                                  |
 | ---------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------- |
 | Webhook API (NestJS)         | `services/webhook-api/`   | Signed ingestion, deduplicated storage, RabbitMQ publishing, request timeouts, health, metrics, Swagger |
-| Ledger worker (NestJS)       | `services/ledger-worker/` | Skeleton: health, metrics, Swagger, HTTP timeouts (no queue consumer yet)                               |
+| Ledger worker (NestJS)       | `services/ledger-worker/` | Consumes and logs webhook events from RabbitMQ; health, metrics, HTTP timeouts (postings planned)       |
 | Ops console (React)          | `apps/ops-console/`       | Planned (Phase 2)                                                                                       |
 | AI Copilot (Python, FastAPI) | `services/ai-copilot/`    | Planned (Phase 3)                                                                                       |
 | Wallet service (NestJS)      | `services/wallet/`        | Planned (Phase 4)                                                                                       |
@@ -47,10 +47,10 @@ invalid. Besides its own settings, each service reads connection settings for Po
 RabbitMQ (`RABBITMQ_HOST`, `_PORT`, `_USER`, `_PASSWORD`, `_VHOST`). The passwords,
 `POSTGRES_USER` and `POSTGRES_DB` have no default; everything else defaults to a local run.
 Each service has its own database and role (`webhook_api`, `ledger_worker`).
-`.env.example` points at the Compose containers (PostgreSQL on host port `54321`). The
-services validate these settings but don't
-open connections yet; storage and the queue consumer are planned. If your `.env` predates
-these settings, copy the connection block from `.env.example`.
+`.env.example` points at the Compose containers (PostgreSQL on host port `54321`).
+webhook-api connects to PostgreSQL and RabbitMQ; ledger-worker connects to RabbitMQ (its
+database is not used yet). If your `.env` predates these settings, copy the connection block
+from `.env.example`.
 
 | Service       | URL                                               |
 | ------------- | ------------------------------------------------- |
@@ -257,8 +257,8 @@ pnpm compose:dev down
   persistent JSON with message id `<provider>:<event_id>` and the request's
   `x-correlation-id` header. The body has camelCase keys (`eventId`, `amountMinor`, ...;
   `WebhookEventMessage`). `metadata` is stored but not published. Bind `webhook.#` for
-  every event. Nothing consumes the exchange yet, so messages are dropped until a queue is
-  bound (the ledger worker's consumer is planned).
+  every event. The exchange name, routing key and message id helpers, and the message type
+  are shared from `@payops/common`.
 - **Delivery guarantee:** the insert and the publish share a database transaction that
   commits only after RabbitMQ confirms the message. An event is therefore never stored
   without being published; in rare failures (commit fails after the confirm) it is published
@@ -277,6 +277,20 @@ pnpm compose:infra up -d
 pnpm -F @payops/webhook-api migration:run
 pnpm test:integration webhook-api
 ```
+
+## Ledger worker
+
+- **Queue:** on startup it asserts the `webhook.events` exchange and its own durable queue,
+  `ledger-worker.webhook-events`, bound to `webhook.#`. Each consuming service binds its own
+  queue, so each gets every event; events published while the worker is down wait in the
+  queue.
+- **Handling:** for now each event is logged (`webhook event received`) with identifiers and
+  the `x-correlation-id` header as `correlation_id`; amounts are never logged. Ledger postings
+  are planned.
+- **Acknowledgement:** a message is acked after its handler succeeds, so a crash mid-handler
+  means redelivery, not loss. Up to 10 messages are in flight per process (prefetch). A
+  message that isn't JSON or whose handler fails is logged and discarded; retries with
+  backoff and a dead-letter queue are planned.
 
 ### Database migrations (TypeORM)
 
@@ -313,7 +327,7 @@ Every service also exposes `/healthz`, `/readyz` and `/metrics` (Prometheus), pr
 
 ```
 services/webhook-api/   Webhook ingestion API
-services/ledger-worker/ Queue consumer, ledger postings      (skeleton)
+services/ledger-worker/ Queue consumer, ledger postings      (consumer logs events)
 apps/ops-console/       Ops console and Copilot UI           (planned)
 services/ai-copilot/    AI Copilot and MCP server            (planned)
 services/wallet/        Wallets and transfers                (planned)

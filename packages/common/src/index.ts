@@ -4,3 +4,4 @@ export * from './http';
 export * from './interceptors';
 export * from './swagger';
 export * from './modules';
+export * from './messaging';

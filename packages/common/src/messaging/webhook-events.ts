@@ -1,4 +1,8 @@
-import type { RabbitmqExchange } from '@payops/common';
+/**
+ * Contract for webhook events on RabbitMQ, shared by the publisher (webhook-api) and its
+ * consumers (ledger-worker). Changing a field here is a breaking change for consumers.
+ */
+import type { RabbitmqExchange } from '../modules/rabbitmq';
 
 /**
  * Where accepted webhook events are published. A topic exchange lets each consumer bind its

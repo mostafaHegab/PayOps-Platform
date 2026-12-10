@@ -14,13 +14,12 @@ import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
-import { RabbitmqService, getRepositoryToken } from '@payops/common';
+import { RabbitmqService, WEBHOOK_EVENTS_EXCHANGE, getRepositoryToken } from '@payops/common';
 import amqp from 'amqplib';
 import type { Repository } from 'typeorm';
 import { AppModule } from '../src/app.module';
 import { WebhookEventEntity } from '../src/modules/webhooks/entities';
 import { extractSignedFields, signWebhook } from '../src/modules/webhooks/guards';
-import { WEBHOOK_EVENTS_EXCHANGE } from '../src/modules/webhooks/webhook-events.messaging';
 
 jest.setTimeout(30_000);
 

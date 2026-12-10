@@ -6,11 +6,11 @@ import {
   HealthModule,
   MetricsModule,
   RabbitmqModule,
+  WEBHOOK_EVENTS_EXCHANGE,
   createLoggerModule,
   provideTimeoutInterceptor,
 } from '@payops/common';
 import { validateEnv } from './config/env.validation';
-import { WEBHOOK_EVENTS_EXCHANGE } from './modules/webhooks/webhook-events.messaging';
 import { WebhooksModule } from './modules/webhooks/webhooks.module';
 
 @Module({

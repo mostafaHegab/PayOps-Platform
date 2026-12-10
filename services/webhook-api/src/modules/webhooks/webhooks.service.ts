@@ -1,14 +1,15 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { InjectRepository, RabbitmqService } from '@payops/common';
-import type { Repository } from 'typeorm';
-import type { ReceiveWebhookDto } from './dto';
-import { WebhookEventEntity } from './entities';
 import {
+  InjectRepository,
+  RabbitmqService,
   WEBHOOK_EVENTS_EXCHANGE,
   type WebhookEventMessage,
   webhookMessageId,
   webhookRoutingKey,
-} from './webhook-events.messaging';
+} from '@payops/common';
+import type { Repository } from 'typeorm';
+import type { ReceiveWebhookDto } from './dto';
+import { WebhookEventEntity } from './entities';
 
 export interface StoreWebhookResult {
   /** true when (provider, event_id) was already stored: answer 200, don't publish again. */
