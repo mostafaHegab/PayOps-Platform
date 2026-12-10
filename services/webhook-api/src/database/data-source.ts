@@ -4,10 +4,11 @@
  * The CLI has no Nest modules, so it finds the same entities by path: every
  * `src/modules/<name>/entities/*.entity.ts`.
  *
- * Commands run from services/webhook-api/ and read its .env (copy it from .env.example):
- *   pnpm -F @payops/webhook-api migration:run
- *   pnpm -F @payops/webhook-api migration:revert
- *   pnpm -F @payops/webhook-api migration:generate migrations/<Name>
+ * Commands run from services/webhook-api/ and read its .env (copy it from .env.example).
+ * From the repo root (scripts/migrate.mjs):
+ *   pnpm migration:run webhook-api
+ *   pnpm migration:revert webhook-api
+ *   pnpm migration:generate webhook-api <Name>
  */
 import 'dotenv/config';
 import { DataSource } from 'typeorm';

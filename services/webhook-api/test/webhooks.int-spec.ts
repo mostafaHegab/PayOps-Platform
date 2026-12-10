@@ -3,7 +3,7 @@
  *
  * Needs the Compose infrastructure and the migrations applied:
  *   pnpm compose:infra up -d
- *   pnpm -F @payops/webhook-api migration:run
+ *   pnpm migration:run webhook-api
  *   pnpm test:integration webhook-api
  *
  * Settings come from services/webhook-api/.env, like `pnpm start:dev`. Each run uses its own

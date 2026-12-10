@@ -17,6 +17,10 @@
     "compose:infra": "docker compose --profile infra",
     "compose:app": "docker compose --profile infra --profile app",
     "compose:dev": "docker compose -f compose.yaml -f compose.dev.yaml --profile infra --profile app",
+    "migration:run": "node scripts/migrate.mjs run",
+    "migration:revert": "node scripts/migrate.mjs revert",
+    "migration:show": "node scripts/migrate.mjs show",
+    "migration:generate": "node scripts/migrate.mjs generate",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },

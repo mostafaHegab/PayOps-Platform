@@ -37,7 +37,7 @@ pnpm install
 cp services/webhook-api/.env.example services/webhook-api/.env     # synthetic values only
 cp services/ledger-worker/.env.example services/ledger-worker/.env
 pnpm compose:infra up -d   # infrastructure only (see Compose below)
-pnpm -F @payops/webhook-api migration:run   # create/update webhook-api's tables
+pnpm migration:run webhook-api   # create/update webhook-api's tables
 pnpm start:dev                     # or one service: pnpm start:dev webhook-api
 ```
 
@@ -274,7 +274,7 @@ Integration tests run against the Compose infrastructure (migrations applied):
 
 ```bash
 pnpm compose:infra up -d
-pnpm -F @payops/webhook-api migration:run
+pnpm migration:run webhook-api
 pnpm test:integration webhook-api
 ```
 
@@ -298,12 +298,19 @@ Each service owns its schema. Migrations live in `services/<name>/migrations/` a
 the CLI, never at app startup. They read the service's `.env`, so PostgreSQL must be running
 (`pnpm compose:infra up -d`).
 
+From the repo root, naming the app (the `@payops/` scope is optional). The app name is
+required, so a migration never runs against every database by accident; an unknown app, or
+one without migrations, fails with the list of apps that have them.
+
 ```bash
-pnpm -F @payops/webhook-api migration:run                         # apply pending migrations
-pnpm -F @payops/webhook-api migration:show                        # [X] applied, [ ] pending
-pnpm -F @payops/webhook-api migration:revert                      # undo the last one
-pnpm -F @payops/webhook-api migration:generate migrations/<Name>  # diff entities vs database
+pnpm migration:run webhook-api               # apply pending migrations
+pnpm migration:show webhook-api              # [X] applied, [ ] pending
+pnpm migration:revert webhook-api            # undo the last one
+pnpm migration:generate webhook-api <Name>   # diff entities vs database -> migrations/<Name>
 ```
+
+`scripts/migrate.mjs` runs the app's own `migration:*` script, so
+`pnpm -F @payops/webhook-api migration:run` still works too.
 
 Each entity lives in the module that owns it (`src/modules/<name>/entities/*.entity.ts`, with
 an `index.ts`). The module registers it with `TypeOrmModule.forFeature`, and the app's

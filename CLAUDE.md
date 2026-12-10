@@ -75,7 +75,8 @@ Node 26 LTS, pnpm workspaces, Nx (package-based) for task running and caching.
 ```bash
 pnpm install                  # install all workspace deps
 pnpm compose:infra up -d                        # postgres + redis + rabbitmq
-pnpm -F @payops/webhook-api migration:run       # also migration:show / migration:revert / migration:generate migrations/<Name>
+pnpm migration:run webhook-api                  # app name required; also migration:show / migration:revert
+pnpm migration:generate webhook-api <Name>      # diff entities vs database -> services/webhook-api/migrations/<Name>
 pnpm compose --profile postgres up -d           # one infra service
 pnpm compose --profile postgres --profile redis up -d
 pnpm compose:app up -d --build                  # everything (infra + apps, production images)
