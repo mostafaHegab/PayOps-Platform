@@ -1,91 +1,129 @@
-# RabbitMQ with the management UI. Queues and persistent messages live on a PVC.
-apiVersion: v1
-kind: PersistentVolumeClaim
+# RabbitMQ with the management UI. Queues and persistent messages live on the pod's PVC.
+# StatefulSet for self-healing, one-at-a-time replacement and a stable identity; see
+# 10-postgres.yaml.
+#
+# The stable name matters most here: RabbitMQ names its data directory after the node,
+# rabbit@<hostname>, and a pod's hostname is its name. A StatefulSet pod is always
+# rabbitmq-0, so a re-created pod finds its data (a Deployment pod's random name would
+# start a new, empty node on the same volume).
+apiVersion: apps/v1
+kind: StatefulSet
 metadata:
-  name: rabbitmq-data
-  namespace: payops
-  labels:
-    app.kubernetes.io/name: rabbitmq
-    app.kubernetes.io/part-of: payops
-spec:
-  accessModes: [ReadWriteOnce]
-  resources:
-    requests:
-      storage: 1Gi
----
-apiVersion: v1
-kind: Pod
-metadata:
-  # RabbitMQ names its data directory after the node, rabbit@<hostname>, and a Pod's
-  # hostname is its name. A fixed name keeps the same data directory when the Pod is
-  # re-created (compose.yaml gets the same effect with `hostname: rabbitmq`).
   name: rabbitmq
   namespace: payops
   labels:
     app.kubernetes.io/name: rabbitmq
     app.kubernetes.io/part-of: payops
 spec:
-  automountServiceAccountToken: false
-  enableServiceLinks: false # see 10-postgres.yaml
-  securityContext:
-    # The image's rabbitmq user (uid 100, gid 101).
-    runAsNonRoot: true
-    runAsUser: 100
-    runAsGroup: 101
-    fsGroup: 101
-    seccompProfile:
-      type: RuntimeDefault
-  containers:
-    - name: rabbitmq
-      image: rabbitmq:4-management-alpine
-      ports:
-        - name: amqp
-          containerPort: 5672
-        - name: management
-          containerPort: 15672
-      env:
-        # The default 'guest' user may connect only from inside the container, so the
-        # services need a real user.
-        - name: RABBITMQ_DEFAULT_USER
-          valueFrom:
-            secretKeyRef: { name: payops-secrets, key: rabbitmq-user }
-        - name: RABBITMQ_DEFAULT_PASS
-          valueFrom:
-            secretKeyRef: { name: payops-secrets, key: rabbitmq-password }
-      volumeMounts:
-        - name: data
-          mountPath: /var/lib/rabbitmq
-      # The Erlang VM takes a while to boot; allow up to ~2 minutes before liveness applies.
-      startupProbe:
-        exec:
-          command: [rabbitmq-diagnostics, -q, ping]
-        periodSeconds: 5
-        timeoutSeconds: 10
-        failureThreshold: 24
-      # Ready = the AMQP listener accepts connections (stronger than ping).
-      readinessProbe:
-        exec:
-          command: [rabbitmq-diagnostics, -q, check_port_connectivity]
-        periodSeconds: 15
-        timeoutSeconds: 10
-      # Alive = the Erlang node answers. Kept cheaper than readiness: a restart is drastic.
-      livenessProbe:
-        exec:
-          command: [rabbitmq-diagnostics, -q, ping]
-        periodSeconds: 30
-        timeoutSeconds: 10
-        failureThreshold: 3
-      resources:
-        requests: { cpu: 100m, memory: 256Mi }
-        limits: { memory: 1Gi }
+  # Exactly one. More replicas would be separate, unclustered brokers behind one Service;
+  # a cluster needs peer discovery and quorum queues (the RabbitMQ Cluster Operator).
+  replicas: 1
+  serviceName: rabbitmq-headless
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: rabbitmq
+  podManagementPolicy: OrderedReady
+  updateStrategy:
+    type: RollingUpdate
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: rabbitmq
+        app.kubernetes.io/part-of: payops
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false # see 10-postgres.yaml
+      # RabbitMQ stops cleanly on SIGTERM (closes connections, syncs queues to disk);
+      # give it time before SIGKILL.
+      terminationGracePeriodSeconds: 60
       securityContext:
-        allowPrivilegeEscalation: false
-        capabilities:
-          drop: [ALL]
-  volumes:
-    - name: data
-      persistentVolumeClaim:
-        claimName: rabbitmq-data
+        # The image's rabbitmq user (uid 100, gid 101).
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 101
+        fsGroup: 101
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: rabbitmq
+          image: rabbitmq:4-management-alpine
+          ports:
+            - name: amqp
+              containerPort: 5672
+            - name: management
+              containerPort: 15672
+          env:
+            # The default 'guest' user may connect only from inside the container, so the
+            # services need a real user.
+            - name: RABBITMQ_DEFAULT_USER
+              valueFrom:
+                secretKeyRef: { name: payops-secrets, key: rabbitmq-user }
+            - name: RABBITMQ_DEFAULT_PASS
+              valueFrom:
+                secretKeyRef: { name: payops-secrets, key: rabbitmq-password }
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/rabbitmq
+          # The Erlang VM takes a while to boot; allow up to ~2 minutes before liveness applies.
+          startupProbe:
+            exec:
+              command: [rabbitmq-diagnostics, -q, ping]
+            periodSeconds: 5
+            timeoutSeconds: 10
+            failureThreshold: 24
+          # Ready = the AMQP listener accepts connections (stronger than ping).
+          readinessProbe:
+            exec:
+              command: [rabbitmq-diagnostics, -q, check_port_connectivity]
+            periodSeconds: 15
+            timeoutSeconds: 10
+          # Alive = the Erlang node answers. Kept cheaper than readiness: a restart is drastic.
+          livenessProbe:
+            exec:
+              command: [rabbitmq-diagnostics, -q, ping]
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 3
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 1Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+  # data-rabbitmq-0, reused by every later rabbitmq-0.
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels:
+          app.kubernetes.io/name: rabbitmq
+          app.kubernetes.io/part-of: payops
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: 1Gi
+---
+# Headless Service required by the StatefulSet; clients use "rabbitmq".
+apiVersion: v1
+kind: Service
+metadata:
+  name: rabbitmq-headless
+  namespace: payops
+  labels:
+    app.kubernetes.io/name: rabbitmq
+    app.kubernetes.io/part-of: payops
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: rabbitmq
+  ports:
+    - name: amqp
+      port: 5672
+      targetPort: amqp
 ---
 apiVersion: v1
 kind: Service

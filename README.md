@@ -247,10 +247,15 @@ lives in the `payops` namespace, each component behind a ClusterIP Service:
   new version that never gets there leaves the old pods serving and the rollout fails after
   180 s (roll it back with `kubectl rollout undo`). The Service spreads requests over the ready
   webhook-api pods; the ledger-workers share the queue as competing consumers.
-- **PostgreSQL, RabbitMQ (each with a PersistentVolumeClaim) and Redis:** bare Pods, not
-  re-created if deleted. They need stable names and one-at-a-time replacement (RabbitMQ
-  names its data after the hostname; two Postgres servers must never share a volume), which
-  is a StatefulSet, not a Deployment. StatefulSets for the infrastructure come next.
+- **PostgreSQL, RabbitMQ and Redis:** a StatefulSet each, with one pod (`postgres-0`,
+  `rabbitmq-0`, `redis-0`). A deleted pod is re-created with the same name and, for
+  Postgres and RabbitMQ, the same PersistentVolumeClaim (`data-postgres-0`,
+  `data-rabbitmq-0`), so the data survives; Redis is a cache and starts empty. A
+  StatefulSet, not a Deployment: RabbitMQ names its data after the hostname, and an update
+  removes the old pod before starting the new one, so two Postgres servers never share a
+  volume. Each has a headless Service (`<name>-headless`, required by the StatefulSet) and
+  the usual Service the apps connect to. Keep `replicas: 1`: more replicas would be
+  separate, unreplicated servers behind one Service. Deleting a StatefulSet keeps its PVCs.
 
 ```powershell
 # 1. Build the runtime images and copy them into minikube (it can't see Docker Desktop's images)
@@ -331,8 +336,15 @@ curl.exe -k --resolve webhooks.payops.local:443:127.0.0.1 https://webhooks.payop
 - **Switching from ReplicaSets or bare Pods:** delete them first. A Deployment adopts a
   ReplicaSet that matches its selector, and a ReplicaSet adopts matching bare pods; deleting
   them avoids mixing old and new pods:
-  `kubectl -n payops delete rs webhook-api ledger-worker`.
+  `kubectl -n payops delete rs webhook-api ledger-worker`. For the infrastructure (bare
+  Pods before), `kubectl -n payops delete pod postgres redis rabbitmq` before applying: the
+  Services select by label, so an old and a new Postgres would otherwise both receive
+  connections. The StatefulSets get new, empty volumes (`data-*-0`); run the migrations
+  again. The old `postgres-data` and `rabbitmq-data` PVCs stay until you delete them.
 - **Reset:** `kubectl delete namespace payops` deletes everything, including the volumes.
+  To start only the database over (re-running the init script), delete the StatefulSet and
+  then its PVC: `kubectl -n payops delete statefulset postgres`,
+  `kubectl -n payops delete pvc data-postgres-0`, then apply again.
 
 ### Autoscaling
 
@@ -508,7 +520,7 @@ services/ai-copilot/    AI Copilot and MCP server            (planned)
 services/wallet/        Wallets and transfers                (planned)
 evals/                  Golden datasets and eval runner      (planned)
 infra/postgres/initdb/  PostgreSQL init scripts (database per service)
-infra/k8s/              Kubernetes manifests for minikube (Deployments, Pods, Services, Ingress)
+infra/k8s/              Kubernetes manifests for minikube (Deployments, StatefulSets, Services, Ingress)
 infra/helm/             Helm chart                           (planned)
 docs/adr/               Architecture decision records
 packages/common/        Shared NestJS code: env, logging, Swagger, health, metrics,

@@ -1,5 +1,6 @@
 # Plain Kubernetes manifests for a local cluster (minikube). A first step before the Helm
-# chart: one file per component, bare Pods (no Deployments yet). See README "Kubernetes".
+# chart: one file per component (apps: Deployments; infrastructure: StatefulSets). See
+# README "Kubernetes".
 #
 # Files are numbered so `kubectl apply -f infra/k8s/` creates the namespace first (kubectl
 # applies a directory in file-name order).
