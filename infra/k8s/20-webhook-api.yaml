@@ -20,14 +20,20 @@ data:
   HTTP_HEADERS_TIMEOUT_MS: '10000'
   HTTP_REQUEST_TIMEOUT_MS: '15000'
   HTTP_KEEP_ALIVE_TIMEOUT_MS: '65000'
-  # Service DNS names in this namespace, and the container ports behind them.
-  POSTGRES_HOST: postgres
+  # Service discovery: each dependency is a Service, found by its DNS name
+  # <service>.<namespace>.svc.cluster.local, which resolves to the Service's stable virtual IP
+  # (kube-proxy forwards to a ready pod behind it). Fully qualified, so the settings don't
+  # depend on which namespace the app runs in. The trailing dot makes the name absolute: pods
+  # use `ndots:5`, so a name with fewer than 5 dots would first be tried with each search
+  # domain appended (several failed lookups per connection) before the real one. Ports are the
+  # Services' ports. "cluster.local" is the default cluster domain (also on GKE).
+  POSTGRES_HOST: postgres.payops.svc.cluster.local.
   POSTGRES_PORT: '5432'
   POSTGRES_USER: webhook_api
   POSTGRES_DB: webhook_api
-  REDIS_HOST: redis
+  REDIS_HOST: redis.payops.svc.cluster.local.
   REDIS_PORT: '6379'
-  RABBITMQ_HOST: rabbitmq
+  RABBITMQ_HOST: rabbitmq.payops.svc.cluster.local.
   RABBITMQ_PORT: '5672'
   RABBITMQ_VHOST: /
 ---

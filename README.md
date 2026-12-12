@@ -287,6 +287,12 @@ kubectl -n payops port-forward svc/webhook-api 3000:3000  # then POST /webhooks/
 
 - **Check the context first.** `kubectl config current-context` must be `minikube`; add
   `--context minikube` to be sure the manifests never land on another cluster.
+- **Service discovery** is DNS: every Service gets the name
+  `<service>.<namespace>.svc.cluster.local`, resolving to its stable virtual IP, and
+  kube-proxy forwards connections to a ready pod behind it (the Service's EndpointSlice lists
+  them). The apps' ConfigMaps use these names fully qualified with a trailing dot, e.g.
+  `postgres.payops.svc.cluster.local.`: the dot makes the name absolute, so the resolver
+  skips the search domains it would otherwise try first (pods use `ndots:5`).
 - **Startup order.** Kubernetes has no `depends_on`. The apps exit if Postgres or RabbitMQ
   isn't reachable yet and the kubelet restarts them with back-off, so a few restarts on the
   first start are expected (`kubectl -n payops logs <pod> --previous` shows why).
