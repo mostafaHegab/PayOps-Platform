@@ -281,8 +281,18 @@ kubectl -n payops wait --for=condition=Ready pod --all --timeout=180s
 kubectl -n payops port-forward svc/postgres 54322:5432    # in a second terminal
 $env:POSTGRES_PORT = '54322'; pnpm migration:run webhook-api
 
-# 6. Reach the API
+# 6. Reach the API directly (all routes, bypasses the ingress)
 kubectl -n payops port-forward svc/webhook-api 3000:3000  # then POST /webhooks/:provider
+
+# 7. Or through the ingress, as providers would (only /webhooks/* is exposed).
+#    Any order works: the controller picks up the Ingress and the certificate when they appear.
+minikube addons enable ingress
+& "C:\Program Files\Git\usr\bin\openssl.exe" req -x509 -newkey rsa:2048 -nodes -days 365 `
+  -keyout $env:TEMP\tls.key -out $env:TEMP\tls.crt `
+  -subj "/CN=webhooks.payops.local" -addext "subjectAltName=DNS:webhooks.payops.local"
+kubectl -n payops create secret tls webhook-api-tls --cert=$env:TEMP\tls.crt --key=$env:TEMP\tls.key
+minikube tunnel                                           # in a second terminal, as administrator
+curl.exe -k --resolve webhooks.payops.local:443:127.0.0.1 https://webhooks.payops.local/webhooks/acme ...
 ```
 
 - **Check the context first.** `kubectl config current-context` must be `minikube`; add
@@ -293,6 +303,14 @@ kubectl -n payops port-forward svc/webhook-api 3000:3000  # then POST /webhooks/
   them). The apps' ConfigMaps use these names fully qualified with a trailing dot, e.g.
   `postgres.payops.svc.cluster.local.`: the dot makes the name absolute, so the resolver
   skips the search domains it would otherwise try first (pods use `ndots:5`).
+- **Ingress** (`40-ingress.yaml`) is the only way in from outside: host
+  `webhooks.payops.local`, HTTPS, path prefix `/webhooks` to the webhook-api Service.
+  `/healthz`, `/readyz` and `/metrics` aren't routed, and ledger-worker isn't exposed. An
+  Ingress needs a controller: on minikube the `ingress` addon (ingress-nginx, retired upstream,
+  local use only) plus `minikube tunnel`; on GKE set `ingressClassName: gce`, which creates a
+  Google Application Load Balancer and health-checks pods on their readiness path. With curl,
+  `--resolve` sends the host name without editing the hosts file and `-k` accepts the
+  self-signed certificate.
 - **Startup order.** Kubernetes has no `depends_on`. The apps exit if Postgres or RabbitMQ
   isn't reachable yet and the kubelet restarts them with back-off, so a few restarts on the
   first start are expected (`kubectl -n payops logs <pod> --previous` shows why).
@@ -468,7 +486,7 @@ services/ai-copilot/    AI Copilot and MCP server            (planned)
 services/wallet/        Wallets and transfers                (planned)
 evals/                  Golden datasets and eval runner      (planned)
 infra/postgres/initdb/  PostgreSQL init scripts (database per service)
-infra/k8s/              Kubernetes manifests for minikube (Deployments, Pods, Services)
+infra/k8s/              Kubernetes manifests for minikube (Deployments, Pods, Services, Ingress)
 infra/helm/             Helm chart                           (planned)
 docs/adr/               Architecture decision records
 packages/common/        Shared NestJS code: env, logging, Swagger, health, metrics,

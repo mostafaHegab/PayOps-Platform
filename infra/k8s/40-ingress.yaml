@@ -1,0 +1,57 @@
+# Public entry point: payment providers -> load balancer -> Ingress controller -> Service
+# webhook-api (ClusterIP, 20-webhook-api.yaml) -> a ready pod.
+#
+# An Ingress is only routing rules; an Ingress controller turns them into a load balancer.
+# - On GKE, the built-in controller (ingressClassName: gce) creates a Google external
+#   Application Load Balancer with a public IP, and health-checks the pods itself, using the
+#   readinessProbe path (/readyz) when the probe is httpGet.
+# - On minikube (stand-in only), the `ingress` addon runs ingress-nginx in the cluster;
+#   `minikube tunnel` gives its LoadBalancer Service an address (127.0.0.1 on the Docker
+#   driver). ingress-nginx is retired upstream (no fixes since March 2026); fine for local
+#   use, but a real cluster should use its cloud's controller or the Gateway API.
+#
+# No `type: LoadBalancer` on the webhook-api Service: that is one L4 load balancer (and one
+# bill) per Service, with no path rules or TLS. ledger-worker has no Ingress; nothing outside
+# the cluster calls it.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: webhook-api
+  namespace: payops
+  labels:
+    app.kubernetes.io/name: webhook-api
+    app.kubernetes.io/part-of: payops
+  annotations:
+    # ingress-nginx only (other controllers ignore these). Wait longer than the app's own
+    # limits (HANDLER_TIMEOUT_MS 5 s, HTTP_REQUEST_TIMEOUT_MS 15 s), so the app's timeout
+    # answers first and the client gets its response, not a 504 from the proxy. GKE's
+    # load balancer defaults to 30 s, which already does.
+    nginx.ingress.kubernetes.io/proxy-connect-timeout: '5'
+    nginx.ingress.kubernetes.io/proxy-read-timeout: '20'
+    nginx.ingress.kubernetes.io/proxy-send-timeout: '20'
+spec:
+  # The one line that differs per cluster: nginx on minikube, gce on GKE (a Helm value later).
+  ingressClassName: nginx
+  # HTTPS only matters in production: providers send webhooks only to https URLs, and the
+  # body carries payment data. ingress-nginx redirects http to https (308) when TLS is set.
+  # minikube: a self-signed certificate (README step 7). GKE: a Google-managed certificate.
+  tls:
+    - hosts:
+        - webhooks.payops.local
+      secretName: webhook-api-tls
+  rules:
+    # Matching a host, not "any host", so requests for other names (or a bare IP scan) get
+    # the controller's 404. A real deployment uses its own domain.
+    - host: webhooks.payops.local
+      http:
+        paths:
+          # Only the webhook routes are public. /healthz, /readyz and /metrics stay inside the
+          # cluster: metrics reveal internals, and /readyz runs database queries on every call.
+          # Prefix matches /webhooks and /webhooks/<anything>, not /webhooksX.
+          - path: /webhooks
+            pathType: Prefix
+            backend:
+              service:
+                name: webhook-api
+                port:
+                  number: 3000 # the Service's port, not the container's
