@@ -58,6 +58,19 @@ RUN pnpm --filter "@payops/webhook-api..." run build
 # standalone /out (no devDependencies, no other services).
 RUN pnpm --filter @payops/webhook-api deploy --prod /out
 
+# ---- migrate: applies database migrations (docker build --target migrate) ---------------
+# Runs the same command as on a laptop, `pnpm migration:run webhook-api`: the TypeORM CLI
+# with ts-node, the service's data-source.ts and migrations/. The build stage already has
+# them (dev dependencies included), so the app image stays free of dev tooling. Used by the
+# Kubernetes migration Job (infra/k8s/jobs/), never serves traffic. Settings come from
+# the environment (POSTGRES_*): the image contains no .env file, so dotenv loads nothing.
+# Build it from the same commit and with the same tag as the app image, so the Job applies
+# exactly the migrations that belong to the code being rolled out.
+FROM build AS migrate
+ENV NODE_ENV=production
+USER node
+CMD ["pnpm", "migration:run", "webhook-api"]
+
 # ---- runtime: minimal image, non-root ----------------------------------------------------
 FROM node:${NODE_VERSION}-slim AS runtime
 ENV NODE_ENV=production

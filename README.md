@@ -81,13 +81,14 @@ changing a package.
 
 ## Docker
 
-Each service has a multi-stage `Dockerfile` with two targets, both running as the non-root
+Each service has a multi-stage `Dockerfile` with three targets, all running as the non-root
 `node` user:
 
-| Target              | Equivalent of    | What it runs                                                        |
-| ------------------- | ---------------- | ------------------------------------------------------------------- |
-| `runtime` (default) | `pnpm start`     | Compiled `dist/` with production dependencies only                  |
-| `dev`               | `pnpm start:dev` | `nest start --watch` with all dependencies; reloads on `src/` edits |
+| Target              | Equivalent of              | What it runs                                                                     |
+| ------------------- | -------------------------- | -------------------------------------------------------------------------------- |
+| `runtime` (default) | `pnpm start`               | Compiled `dist/` with production dependencies only                               |
+| `dev`               | `pnpm start:dev`           | `nest start --watch` with all dependencies; reloads on `src/` edits              |
+| `migrate`           | `pnpm migration:run <app>` | The TypeORM CLI on the service's `migrations/`; exits when done (Kubernetes Job) |
 
 Run every command below from the repository root: services include the shared
 `packages/common`, so the build context is the whole repo.

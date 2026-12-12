@@ -11,7 +11,11 @@
     "start:dev": "nest start --watch",
     "lint": "eslint .",
     "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js",
-    "test:integration": "node --experimental-vm-modules node_modules/jest/bin/jest.js --config test/jest-integration.json --passWithNoTests"
+    "test:integration": "node --experimental-vm-modules node_modules/jest/bin/jest.js --config test/jest-integration.json --passWithNoTests",
+    "migration:run": "typeorm-ts-node-commonjs migration:run -d src/database/data-source.ts",
+    "migration:revert": "typeorm-ts-node-commonjs migration:revert -d src/database/data-source.ts",
+    "migration:generate": "typeorm-ts-node-commonjs migration:generate -d src/database/data-source.ts",
+    "migration:show": "typeorm-ts-node-commonjs migration:show -d src/database/data-source.ts"
   },
   "dependencies": {
     "@nestjs/common": "^12.6.3",
@@ -34,8 +38,13 @@
     "@types/express": "^5.0.6",
     "@types/jest": "^30.0.0",
     "@types/node": "^26.6.11",
+    "@types/pg": "^8.23.1",
+    "dotenv": "^18.0.10",
     "jest": "^30.5.2",
+    "pg": "^8.23.1",
     "ts-jest": "^29.4.15",
+    "ts-node": "^10.9.2",
+    "typeorm": "^0.3.31",
     "typescript": "~6.0.3"
   }
 }
