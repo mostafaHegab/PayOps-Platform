@@ -21,6 +21,7 @@
     "migration:revert": "node scripts/migrate.mjs revert",
     "migration:show": "node scripts/migrate.mjs show",
     "migration:generate": "node scripts/migrate.mjs generate",
+    "k8s:deploy": "node scripts/k8s-deploy.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },

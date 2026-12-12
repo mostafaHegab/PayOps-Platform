@@ -1,6 +1,6 @@
 # RabbitMQ with the management UI. Queues and persistent messages live on the pod's PVC.
 # StatefulSet for self-healing, one-at-a-time replacement and a stable identity; see
-# 10-postgres.yaml.
+# postgres.yaml.
 #
 # The stable name matters most here: RabbitMQ names its data directory after the node,
 # rabbit@<hostname>, and a pod's hostname is its name. A StatefulSet pod is always
@@ -35,7 +35,7 @@ spec:
         app.kubernetes.io/part-of: payops
     spec:
       automountServiceAccountToken: false
-      enableServiceLinks: false # see 10-postgres.yaml
+      enableServiceLinks: false # see postgres.yaml
       # RabbitMQ stops cleanly on SIGTERM (closes connections, syncs queues to disk);
       # give it time before SIGKILL.
       terminationGracePeriodSeconds: 60

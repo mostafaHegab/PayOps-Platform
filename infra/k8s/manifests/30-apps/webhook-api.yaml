@@ -1,42 +1,6 @@
 # webhook-api: receives provider webhooks, stores them, publishes to RabbitMQ.
-# ConfigMap + Deployment (2 pods) + Service.
+# Deployment + Service; settings in 20-config/webhook-api.yaml.
 # Image: build the runtime stage and load it into minikube (README "Kubernetes").
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: webhook-api-config
-  namespace: payops
-  labels:
-    app.kubernetes.io/name: webhook-api
-    app.kubernetes.io/part-of: payops
-data:
-  NODE_ENV: production # what the runtime image is built for
-  # Shaped for a real cluster (e.g. GKE); minikube only stands in for it. production hides
-  # /docs, turns off SQL query logging and makes startup refuse the signature bypass.
-  APP_ENV: production
-  PORT: '3000' # ConfigMap values are strings: quote numbers
-  LOG_LEVEL: info
-  HANDLER_TIMEOUT_MS: '5000'
-  HTTP_HEADERS_TIMEOUT_MS: '10000'
-  HTTP_REQUEST_TIMEOUT_MS: '15000'
-  HTTP_KEEP_ALIVE_TIMEOUT_MS: '65000'
-  # Service discovery: each dependency is a Service, found by its DNS name
-  # <service>.<namespace>.svc.cluster.local, which resolves to the Service's stable virtual IP
-  # (kube-proxy forwards to a ready pod behind it). Fully qualified, so the settings don't
-  # depend on which namespace the app runs in. The trailing dot makes the name absolute: pods
-  # use `ndots:5`, so a name with fewer than 5 dots would first be tried with each search
-  # domain appended (several failed lookups per connection) before the real one. Ports are the
-  # Services' ports. "cluster.local" is the default cluster domain (also on GKE).
-  POSTGRES_HOST: postgres.payops.svc.cluster.local.
-  POSTGRES_PORT: '5432'
-  POSTGRES_USER: webhook_api
-  POSTGRES_DB: webhook_api
-  REDIS_HOST: redis.payops.svc.cluster.local.
-  REDIS_PORT: '6379'
-  RABBITMQ_HOST: rabbitmq.payops.svc.cluster.local.
-  RABBITMQ_PORT: '5672'
-  RABBITMQ_VHOST: /
----
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -46,7 +10,7 @@ metadata:
     app.kubernetes.io/name: webhook-api
     app.kubernetes.io/part-of: payops
 spec:
-  # No `replicas` here: the HorizontalPodAutoscaler in 30-autoscaling.yaml owns the count
+  # No `replicas` here: the HorizontalPodAutoscaler in 40-autoscaling/webhook-api.yaml owns the count
   # (2 to 5 pods on CPU). With a fixed value, every `kubectl apply` would reset it and fight
   # the autoscaler. At least two pods, so one can crash or be replaced during a rollout while
   # the other keeps accepting webhooks.

@@ -239,7 +239,24 @@ pnpm compose:dev down
 
 `infra/k8s/` holds plain manifests for a local cluster, a step before the Helm chart. They are
 shaped for a real cluster (`APP_ENV=production`); minikube only stands in for one. Everything
-lives in the `payops` namespace, each component behind a ClusterIP Service:
+lives in the `payops` namespace, each component behind a ClusterIP Service.
+
+```text
+infra/k8s/
+  manifests/        one folder per layer, numbered in the order they must exist
+    00-namespace/   namespace.yaml
+    10-infra/       postgres.yaml, redis.yaml, rabbitmq.yaml (StatefulSets)
+    20-config/      <app>.yaml (ConfigMaps)
+    30-apps/        <app>.yaml (Deployment + Service)
+    40-autoscaling/ <app>.yaml (HorizontalPodAutoscaler)
+    50-ingress/     webhook-api.yaml
+  jobs/             <app>-migrate.yaml (migration Jobs, run by pnpm k8s:deploy)
+```
+
+`kubectl apply -R -f infra/k8s/manifests/` walks the folders and files in name order, so the
+namespace exists before anything in it. Within a layer the order doesn't matter, so files
+are named after what they hold. A new service adds one file to each app layer (20 to 40)
+and, with a database, a Job.
 
 - **webhook-api and ledger-worker:** a Deployment each, autoscaled between 2 and 5 pods
   (see Autoscaling below). A deleted or crashed pod is replaced at once, and a new version rolls out one pod at a time with no downtime
@@ -260,12 +277,16 @@ lives in the `payops` namespace, each component behind a ClusterIP Service:
 
 ```powershell
 # 1. Build the runtime images and copy them into minikube (it can't see Docker Desktop's images)
+#    Each service has two images from the same commit and tag: the app and its migrations.
 docker build --target runtime -f services/webhook-api/Dockerfile -t payops/webhook-api:local .
+docker build --target migrate -f services/webhook-api/Dockerfile -t payops/webhook-api-migrate:local .
 docker build --target runtime -f services/ledger-worker/Dockerfile -t payops/ledger-worker:local .
-minikube image load payops/webhook-api:local payops/ledger-worker:local
+docker build --target migrate -f services/ledger-worker/Dockerfile -t payops/ledger-worker-migrate:local .
+minikube image load --overwrite=true payops/webhook-api:local payops/webhook-api-migrate:local `
+  payops/ledger-worker:local payops/ledger-worker-migrate:local
 
 # 2. Namespace, then the Secret and the init-script ConfigMap (kept out of git; synthetic values)
-kubectl apply -f infra/k8s/00-namespace.yaml
+kubectl apply -f infra/k8s/manifests/00-namespace/
 kubectl -n payops create secret generic payops-secrets `
   --from-literal=postgres-admin-password=payops-local `
   --from-literal=webhook-api-db-password=webhook-api-local `
@@ -278,19 +299,14 @@ kubectl -n payops create configmap postgres-initdb --from-file=infra/postgres/in
 # 3. metrics-server, for autoscaling (once per cluster; built into GKE)
 minikube addons enable metrics-server
 
-# 4. Everything else (files apply in name order), then wait
-kubectl apply -f infra/k8s/
-kubectl -n payops wait --for=condition=Ready pod --all --timeout=180s
+# 4. Deploy: infrastructure and settings, then each service's migration Job (waits for it
+#    to succeed), then the apps. Run it again after every image rebuild (step 1).
+pnpm k8s:deploy --context minikube --restart
 
-# 5. Migrations: the runtime image has no TypeORM CLI, so run them from your machine.
-#    54322 avoids the Compose Postgres on 54321; a real env var overrides the .env value.
-kubectl -n payops port-forward svc/postgres 54322:5432    # in a second terminal
-$env:POSTGRES_PORT = '54322'; pnpm migration:run webhook-api
-
-# 6. Reach the API directly (all routes, bypasses the ingress)
+# 5. Reach the API directly (all routes, bypasses the ingress)
 kubectl -n payops port-forward svc/webhook-api 3000:3000  # then POST /webhooks/:provider
 
-# 7. Or through the ingress, as providers would (only /webhooks/* is exposed).
+# 6. Or through the ingress, as providers would (only /webhooks/* is exposed).
 #    Any order works: the controller picks up the Ingress and the certificate when they appear.
 minikube addons enable ingress
 & "C:\Program Files\Git\usr\bin\openssl.exe" req -x509 -newkey rsa:2048 -nodes -days 365 `
@@ -309,7 +325,7 @@ curl.exe -k --resolve webhooks.payops.local:443:127.0.0.1 https://webhooks.payop
   them). The apps' ConfigMaps use these names fully qualified with a trailing dot, e.g.
   `postgres.payops.svc.cluster.local.`: the dot makes the name absolute, so the resolver
   skips the search domains it would otherwise try first (pods use `ndots:5`).
-- **Ingress** (`40-ingress.yaml`) is the only way in from outside: host
+- **Ingress** (`50-ingress/webhook-api.yaml`) is the only way in from outside: host
   `webhooks.payops.local`, HTTPS, path prefix `/webhooks` to the webhook-api Service.
   `/healthz`, `/readyz` and `/metrics` aren't routed, and ledger-worker isn't exposed. An
   Ingress needs a controller: on minikube the `ingress` addon (ingress-nginx, retired upstream,
@@ -317,6 +333,20 @@ curl.exe -k --resolve webhooks.payops.local:443:127.0.0.1 https://webhooks.payop
   Google Application Load Balancer and health-checks pods on their readiness path. With curl,
   `--resolve` sends the host name without editing the hosts file and `-k` accepts the
   self-signed certificate.
+- **Migrations** run in a Job per service (`infra/k8s/jobs/<app>-migrate.yaml`) from the
+  service's `migrate` image, with the same command as on your machine,
+  `pnpm migration:run <app>`, and the app's ConfigMap and database password.
+  `pnpm k8s:deploy` (`scripts/k8s-deploy.mjs`) orders a deploy: apply the layers before the apps
+  (`00-namespace` to `20-config`), delete and re-create each Job (a Job can't be updated) and
+  wait for it, then apply the Deployments and wait for the rollouts. A failed Job (3
+  attempts, 10 minutes at most) prints its logs and stops the deploy before any Deployment
+  changes, so the running version keeps serving. Migrations must be backward compatible
+  (expand, then contract): old pods run on the new schema until they're replaced. The Jobs
+  are outside `manifests/`, so `kubectl apply -R -f infra/k8s/manifests/` never starts one
+  without the wait; their pods are labelled `<app>-migrate`, not `<app>`, so the app's
+  Service never routes to them. Logs: `kubectl -n payops logs job/webhook-api-migrate`
+  (kept a day). The TypeORM CLI takes no lock, so don't run two deploys at once; a Job runs
+  one pod at a time. The Helm chart will replace the script with pre-upgrade hooks.
 - **Startup order.** Kubernetes has no `depends_on`. The apps exit if Postgres or RabbitMQ
   isn't reachable yet and the kubelet restarts them with back-off, so a few restarts on the
   first start are expected (`kubectl -n payops logs <pod> --previous` shows why).
@@ -340,8 +370,8 @@ curl.exe -k --resolve webhooks.payops.local:443:127.0.0.1 https://webhooks.payop
   `kubectl -n payops delete rs webhook-api ledger-worker`. For the infrastructure (bare
   Pods before), `kubectl -n payops delete pod postgres redis rabbitmq` before applying: the
   Services select by label, so an old and a new Postgres would otherwise both receive
-  connections. The StatefulSets get new, empty volumes (`data-*-0`); run the migrations
-  again. The old `postgres-data` and `rabbitmq-data` PVCs stay until you delete them.
+  connections. The StatefulSets get new, empty volumes (`data-*-0`); `pnpm k8s:deploy` runs
+  the migrations again. The old `postgres-data` and `rabbitmq-data` PVCs stay until you delete them.
 - **Reset:** `kubectl delete namespace payops` deletes everything, including the volumes.
   To start only the database over (re-running the init script), delete the StatefulSet and
   then its PVC: `kubectl -n payops delete statefulset postgres`,
@@ -349,7 +379,7 @@ curl.exe -k --resolve webhooks.payops.local:443:127.0.0.1 https://webhooks.payop
 
 ### Autoscaling
 
-`infra/k8s/30-autoscaling.yaml` scales each app between 2 and 5 pods:
+`infra/k8s/manifests/40-autoscaling/` scales each app between 2 and 5 pods:
 
 | App           | Scales up when either is exceeded                                            |
 | ------------- | ---------------------------------------------------------------------------- |
@@ -461,7 +491,10 @@ pnpm test:integration webhook-api
 
 Each service owns its schema. Migrations live in `services/<name>/migrations/` and run from
 the CLI, never at app startup. They read the service's `.env`, so PostgreSQL must be running
-(`pnpm compose:infra up -d`).
+(`pnpm compose:infra up -d`). Both services have the tooling; ledger-worker has no migrations
+yet (its app doesn't use the database yet, so TypeORM is only a dev dependency there). In
+Kubernetes the same command runs in a Job from the service's `migrate` image, where the
+settings come from the environment instead of `.env` (see Kubernetes above).
 
 From the repo root, naming the app (the `@payops/` scope is optional). The app name is
 required, so a migration never runs against every database by accident; an unknown app, or
@@ -521,7 +554,7 @@ services/ai-copilot/    AI Copilot and MCP server            (planned)
 services/wallet/        Wallets and transfers                (planned)
 evals/                  Golden datasets and eval runner      (planned)
 infra/postgres/initdb/  PostgreSQL init scripts (database per service)
-infra/k8s/              Kubernetes manifests for minikube (Deployments, StatefulSets, Services, Ingress)
+infra/k8s/              Kubernetes manifests for minikube: manifests/<NN-layer>/, jobs/ (migrations)
 infra/helm/             Helm chart                           (planned)
 docs/adr/               Architecture decision records
 packages/common/        Shared NestJS code: env, logging, Swagger, health, metrics,

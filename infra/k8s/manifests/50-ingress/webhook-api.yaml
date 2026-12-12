@@ -1,5 +1,5 @@
 # Public entry point: payment providers -> load balancer -> Ingress controller -> Service
-# webhook-api (ClusterIP, 20-webhook-api.yaml) -> a ready pod.
+# webhook-api (ClusterIP, 30-apps/webhook-api.yaml) -> a ready pod.
 #
 # An Ingress is only routing rules; an Ingress controller turns them into a load balancer.
 # - On GKE, the built-in controller (ingressClassName: gce) creates a Google external

@@ -1,0 +1,31 @@
+# ledger-worker settings (non-secret), read by the Deployment in 30-apps/ledger-worker.yaml and by the
+# migration Job in infra/k8s/jobs/ledger-worker-migrate.yaml. In a layer of its own so the deploy
+# script can apply it before running migrations without also applying (and rolling out)
+# the Deployment.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ledger-worker-config
+  namespace: payops
+  labels:
+    app.kubernetes.io/name: ledger-worker
+    app.kubernetes.io/part-of: payops
+data:
+  NODE_ENV: production
+  APP_ENV: production # see webhook-api.yaml
+  PORT: '3001'
+  LOG_LEVEL: info
+  HANDLER_TIMEOUT_MS: '5000'
+  HTTP_HEADERS_TIMEOUT_MS: '10000'
+  HTTP_REQUEST_TIMEOUT_MS: '15000'
+  HTTP_KEEP_ALIVE_TIMEOUT_MS: '65000'
+  # Fully qualified Service DNS names; see webhook-api.yaml.
+  POSTGRES_HOST: postgres.payops.svc.cluster.local.
+  POSTGRES_PORT: '5432'
+  POSTGRES_USER: ledger_worker
+  POSTGRES_DB: ledger_worker
+  REDIS_HOST: redis.payops.svc.cluster.local.
+  REDIS_PORT: '6379'
+  RABBITMQ_HOST: rabbitmq.payops.svc.cluster.local.
+  RABBITMQ_PORT: '5672'
+  RABBITMQ_VHOST: /

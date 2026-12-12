@@ -1,34 +1,6 @@
 # ledger-worker: consumes webhook events from RabbitMQ. Its HTTP port serves only
-# /healthz, /readyz and /metrics. ConfigMap + Deployment (2 pods) + Service.
-# Comments in 20-webhook-api.yaml apply here too.
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: ledger-worker-config
-  namespace: payops
-  labels:
-    app.kubernetes.io/name: ledger-worker
-    app.kubernetes.io/part-of: payops
-data:
-  NODE_ENV: production
-  APP_ENV: production # see 20-webhook-api.yaml
-  PORT: '3001'
-  LOG_LEVEL: info
-  HANDLER_TIMEOUT_MS: '5000'
-  HTTP_HEADERS_TIMEOUT_MS: '10000'
-  HTTP_REQUEST_TIMEOUT_MS: '15000'
-  HTTP_KEEP_ALIVE_TIMEOUT_MS: '65000'
-  # Fully qualified Service DNS names; see 20-webhook-api.yaml.
-  POSTGRES_HOST: postgres.payops.svc.cluster.local.
-  POSTGRES_PORT: '5432'
-  POSTGRES_USER: ledger_worker
-  POSTGRES_DB: ledger_worker
-  REDIS_HOST: redis.payops.svc.cluster.local.
-  REDIS_PORT: '6379'
-  RABBITMQ_HOST: rabbitmq.payops.svc.cluster.local.
-  RABBITMQ_PORT: '5672'
-  RABBITMQ_VHOST: /
----
+# /healthz, /readyz and /metrics. Deployment + Service; settings in 20-config/ledger-worker.yaml.
+# Comments in webhook-api.yaml apply here too.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -38,7 +10,7 @@ metadata:
     app.kubernetes.io/name: ledger-worker
     app.kubernetes.io/part-of: payops
 spec:
-  # No `replicas` here: the HorizontalPodAutoscaler in 30-autoscaling.yaml owns the count (2
+  # No `replicas` here: the HorizontalPodAutoscaler in 40-autoscaling/ledger-worker.yaml owns the count (2
   # to 5 pods on CPU and memory). The pods consume the same queue as competing consumers: RabbitMQ
   # hands each message to one of them, so a crash of one pod doesn't stop processing. Two
   # events of the same transaction can then be handled at the same time or out of order, so
