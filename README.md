@@ -242,7 +242,10 @@ lives in the `payops` namespace, each component behind a ClusterIP Service:
 
 - **webhook-api and ledger-worker:** a Deployment each, 2 pods. A deleted or crashed pod is
   replaced at once, and a new version rolls out one pod at a time with no downtime
-  (`maxSurge: 1`, `maxUnavailable: 0`). The Service spreads requests over the ready
+  (`maxSurge: 1`, `maxUnavailable: 0`). An old pod is removed only after a new one has
+  passed its startup and readiness probes and stayed ready for 15 s (`minReadySeconds`); a
+  new version that never gets there leaves the old pods serving and the rollout fails after
+  180 s (roll it back with `kubectl rollout undo`). The Service spreads requests over the ready
   webhook-api pods; the two ledger-workers share the queue as competing consumers.
 - **PostgreSQL, RabbitMQ (each with a PersistentVolumeClaim) and Redis:** bare Pods, not
   re-created if deleted. They need stable names and one-at-a-time replacement (RabbitMQ

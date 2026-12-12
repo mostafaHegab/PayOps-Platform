@@ -61,9 +61,13 @@ spec:
       # new one is available. Capacity never drops below 2 during a rollout.
       maxSurge: 1
       maxUnavailable: 0
-  # A new pod must stay ready this long before it counts as available and the rollout moves
-  # on, so a pod that passes readiness once and then crashes stops the rollout.
-  minReadySeconds: 5
+  # A new pod must stay ready this long before it counts as available. With
+  # maxUnavailable: 0, an old pod is removed only after a new one is available, so this is
+  # how long a new pod must prove itself first. Longer than the readiness probe needs to
+  # notice a problem (periodSeconds 5 x failureThreshold 2 = 10 s), so a pod that turns
+  # unhealthy right after its first successful check stops the rollout instead of
+  # replacing an old pod. Keep it above period x threshold if the probe changes.
+  minReadySeconds: 15
   # A rollout that makes no progress for this long is marked failed (`kubectl rollout
   # status` exits non-zero, which a CI deploy step can act on). It is not rolled back
   # automatically. Covers the startup probe's 60 s with room to spare.
