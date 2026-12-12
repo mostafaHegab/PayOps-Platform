@@ -240,14 +240,14 @@ pnpm compose:dev down
 shaped for a real cluster (`APP_ENV=production`); minikube only stands in for one. Everything
 lives in the `payops` namespace, each component behind a ClusterIP Service:
 
-- **webhook-api and ledger-worker:** a ReplicaSet each, 2 pods (`webhook-api-<random>`). A
-  deleted or crashed pod is replaced at once. The Service spreads requests over the ready
+- **webhook-api and ledger-worker:** a Deployment each, 2 pods. A deleted or crashed pod is
+  replaced at once, and a new version rolls out one pod at a time with no downtime
+  (`maxSurge: 1`, `maxUnavailable: 0`). The Service spreads requests over the ready
   webhook-api pods; the two ledger-workers share the queue as competing consumers.
 - **PostgreSQL, RabbitMQ (each with a PersistentVolumeClaim) and Redis:** bare Pods, not
   re-created if deleted. They need stable names and one-at-a-time replacement (RabbitMQ
   names its data after the hostname; two Postgres servers must never share a volume), which
-  is a StatefulSet, not a ReplicaSet. Deployments for the apps and StatefulSets for the
-  infrastructure come next.
+  is a StatefulSet, not a Deployment. StatefulSets for the infrastructure come next.
 
 ```powershell
 # 1. Build the runtime images and copy them into minikube (it can't see Docker Desktop's images)
@@ -291,13 +291,17 @@ kubectl -n payops port-forward svc/webhook-api 3000:3000  # then POST /webhooks/
   dropped, no privilege escalation and no service-account token; the apps and Redis also
   have a read-only root filesystem. `enableServiceLinks: false` stops Kubernetes from injecting
   variables such as `REDIS_PORT=tcp://…`, which would clash with the app settings.
-- **Updates.** Images use `imagePullPolicy: Never`. A ReplicaSet never changes pods that
-  already exist, so after a rebuild (load the image again) or a ConfigMap change, apply and
-  then delete the pods: `kubectl -n payops delete pod -l app.kubernetes.io/name=webhook-api`.
-  That deletes all replicas at once, so there's a short outage; a Deployment's rolling update
-  avoids it.
-- **Switching from the old bare Pods:** a ReplicaSet adopts any pod that matches its
-  selector, so delete them first: `kubectl -n payops delete pod webhook-api ledger-worker`.
+- **Updates.** A Deployment rolls out when its pod template changes. Images use
+  `imagePullPolicy: Never` and the fixed tag `:local`, so a rebuilt image (loaded again with
+  `minikube image load`) or an edited ConfigMap doesn't change the template. Trigger the
+  rollout yourself with `rollout restart`, follow it with `rollout status`, and go back to
+  the previous version with `rollout undo` (each followed by `deployment/webhook-api`). On
+  a real cluster, CI sets a new image tag or digest per build, which changes the template
+  by itself.
+- **Switching from ReplicaSets or bare Pods:** delete them first. A Deployment adopts a
+  ReplicaSet that matches its selector, and a ReplicaSet adopts matching bare pods; deleting
+  them avoids mixing old and new pods:
+  `kubectl -n payops delete rs webhook-api ledger-worker`.
 - **Reset:** `kubectl delete namespace payops` deletes everything, including the volumes.
 
 ## Webhook API
@@ -422,7 +426,7 @@ services/ai-copilot/    AI Copilot and MCP server            (planned)
 services/wallet/        Wallets and transfers                (planned)
 evals/                  Golden datasets and eval runner      (planned)
 infra/postgres/initdb/  PostgreSQL init scripts (database per service)
-infra/k8s/              Kubernetes manifests for minikube (ReplicaSets, Pods, Services)
+infra/k8s/              Kubernetes manifests for minikube (Deployments, Pods, Services)
 infra/helm/             Helm chart                           (planned)
 docs/adr/               Architecture decision records
 packages/common/        Shared NestJS code: env, logging, Swagger, health, metrics,

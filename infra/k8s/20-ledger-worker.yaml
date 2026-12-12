@@ -1,5 +1,5 @@
 # ledger-worker: consumes webhook events from RabbitMQ. Its HTTP port serves only
-# /healthz, /readyz and /metrics. ConfigMap + ReplicaSet (2 pods) + Service.
+# /healthz, /readyz and /metrics. ConfigMap + Deployment (2 pods) + Service.
 # Comments in 20-webhook-api.yaml apply here too.
 apiVersion: v1
 kind: ConfigMap
@@ -29,7 +29,7 @@ data:
   RABBITMQ_VHOST: /
 ---
 apiVersion: apps/v1
-kind: ReplicaSet
+kind: Deployment
 metadata:
   name: ledger-worker
   namespace: payops
@@ -42,18 +42,34 @@ spec:
   # transaction can then be handled at the same time or out of order, so handlers must stay
   # idempotent and status must never move backwards (CLAUDE.md domain rules).
   replicas: 2
-  # Which pods this ReplicaSet owns: it keeps exactly `replicas` running pods with these
-  # labels, creating or deleting pods as needed. Must match the template's labels and can't
-  # be changed after creation. It also *adopts* existing pods with these labels (e.g. an old
-  # bare Pod), so delete those first.
+  # Which pods belong to this Deployment. Must match the template's labels and can't be
+  # changed after creation.
   selector:
     matchLabels:
       app.kubernetes.io/name: ledger-worker
-  # The pod template: a Pod spec without a name (pods are named ledger-worker-<random>).
-  #
-  # A ReplicaSet never changes pods that already exist: after editing the template (new
-  # image, new config), delete the pods and it re-creates them from the new template.
-  # Deployments do that for you as a rolling update; this is the step before them.
+  # How a Deployment works: it owns one ReplicaSet per version of the pod template. When
+  # the template changes (image, env, annotations), it creates a new ReplicaSet and shifts
+  # pods from the old one to the new one as below. Old ReplicaSets are kept, scaled to 0,
+  # so `kubectl rollout undo` can go back to them.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      # Same as webhook-api: one extra pod first, never fewer than 2 consuming. During the
+      # rollout an old and a new version consume the queue side by side, so message formats
+      # must stay compatible across one version (expand, then contract).
+      maxSurge: 1
+      maxUnavailable: 0
+  # A new pod must stay ready this long before it counts as available and the rollout moves
+  # on, so a pod that passes readiness once and then crashes stops the rollout.
+  minReadySeconds: 5
+  # A rollout that makes no progress for this long is marked failed (`kubectl rollout
+  # status` exits non-zero, which a CI deploy step can act on). It is not rolled back
+  # automatically. Covers the startup probe's 60 s with room to spare.
+  progressDeadlineSeconds: 180
+  # Old ReplicaSets kept for `kubectl rollout undo`.
+  revisionHistoryLimit: 5
+  # The pod template: a Pod spec without a name (pods are named ledger-worker-<hash>-<random>;
+  # the Deployment adds a pod-template-hash label per version).
   template:
     metadata:
       labels:

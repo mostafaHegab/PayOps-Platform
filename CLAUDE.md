@@ -52,7 +52,7 @@ apps/ops-console/         React + TS — ops console and Copilot UI     (Phase 2
 services/ai-copilot/      Python + FastAPI — AI Copilot, MCP server   (Phase 3 skeleton, Phase 5)
 services/wallet/          NestJS — wallets and transfers              (Phase 4)
 evals/                    Golden datasets, eval runner, reports      (Phase 5)
-infra/k8s/                Kubernetes manifests for minikube (apps: ReplicaSets; infra: Pods; pre-Helm)
+infra/k8s/                Kubernetes manifests for minikube (apps: Deployments; infra: Pods; pre-Helm)
 infra/helm/               Helm chart for all services
 docs/                     ADRs, runbooks, PRDs, benchmark results
 packages/common/          Shared NestJS code (@payops/common): env base, logging, Swagger, health, metrics, HTTP timeouts
