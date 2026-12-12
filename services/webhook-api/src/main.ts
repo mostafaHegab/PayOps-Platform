@@ -39,7 +39,10 @@ async function bootstrap(): Promise<void> {
       description: 'Ingests payment-provider webhooks and hands them to the ledger pipeline.',
       // __dirname is dist/ at runtime; package.json sits one level up.
       version: readPackageVersion(join(__dirname, '..')),
-      tags: [['webhooks', 'Inbound payment-provider events']],
+      tags: [
+        ['webhooks', 'Inbound payment-provider events'],
+        ['webhook-events', 'Stored webhook events, for operations staff (internal)'],
+      ],
     });
   }
 

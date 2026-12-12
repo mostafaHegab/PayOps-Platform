@@ -27,4 +27,7 @@ export default new DataSource({
   entities: ['src/modules/*/entities/*.entity.ts'],
   migrations: ['migrations/*.ts'],
   migrationsTableName: 'typeorm_migrations',
+  // Each migration in its own transaction (TypeORM's default is one for all of them), so a
+  // migration can opt out with `transaction = false`, e.g. for CREATE INDEX CONCURRENTLY.
+  migrationsTransactionMode: 'each',
 });

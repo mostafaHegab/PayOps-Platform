@@ -1,0 +1,173 @@
+import { type INestApplication, NotFoundException, ValidationPipe } from '@nestjs/common';
+import { APP_PIPE } from '@nestjs/core';
+import { Test } from '@nestjs/testing';
+import type {
+  ListWebhookEventsResponseDto,
+  WebhookEventDetailDto,
+  WebhookEventSummaryDto,
+} from '../dto';
+import { WebhookOperation, WebhookStatus } from '../enums';
+import { WebhookEventsController } from '../webhook-events.controller';
+import { WebhookEventsService } from '../webhook-events.service';
+
+const ID = '3f0c2a8e-7b1d-4c55-9a51-0f6f1f7c2d10';
+
+const SUMMARY: WebhookEventSummaryDto = {
+  id: ID,
+  provider: 'mockpay',
+  eventId: 'evt_1',
+  merchantId: 'mrc_1001',
+  transactionId: 'txn_1',
+  operation: WebhookOperation.Purchase,
+  status: WebhookStatus.Succeeded,
+  amountMinor: 15000,
+  currency: 'USD',
+  merchantOrderId: 'ORD-1',
+  occurredAt: null,
+  receivedAt: new Date('2026-12-10T10:00:00.000Z'),
+};
+
+const DETAIL: WebhookEventDetailDto = { ...SUMMARY, metadata: { card_brand: 'visa' } };
+
+type ListMock = jest.Mock<
+  ReturnType<WebhookEventsService['list']>,
+  Parameters<WebhookEventsService['list']>
+>;
+type FindMock = jest.Mock<
+  ReturnType<WebhookEventsService['findById']>,
+  Parameters<WebhookEventsService['findById']>
+>;
+
+/**
+ * The controller with the same global ValidationPipe as AppModule. WebhookEventsService is
+ * mocked: these tests cover routing and validation; the SQL is covered by
+ * test/webhook-events.int-spec.ts against Postgres.
+ */
+describe('GET /webhook-events (HTTP)', () => {
+  let app: INestApplication;
+  let baseUrl: string;
+  const list: ListMock = jest.fn<
+    ReturnType<WebhookEventsService['list']>,
+    Parameters<WebhookEventsService['list']>
+  >();
+  const findById: FindMock = jest.fn<
+    ReturnType<WebhookEventsService['findById']>,
+    Parameters<WebhookEventsService['findById']>
+  >();
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({
+      controllers: [WebhookEventsController],
+      providers: [
+        { provide: WebhookEventsService, useValue: { list, findById } },
+        { provide: APP_PIPE, useValue: new ValidationPipe({ whitelist: true, transform: true }) },
+      ],
+    }).compile();
+    app = moduleRef.createNestApplication({ logger: false });
+    await app.listen(0);
+    baseUrl = `${await app.getUrl()}/webhook-events`;
+  });
+
+  beforeEach(() => {
+    list.mockReset();
+    findById.mockReset();
+    const page: ListWebhookEventsResponseDto = { items: [], nextCursor: null };
+    list.mockResolvedValue(page);
+    findById.mockResolvedValue(DETAIL);
+  });
+
+  afterAll(() => app.close());
+
+  describe('list', () => {
+    it('returns the page from the service', async () => {
+      list.mockResolvedValue({ items: [SUMMARY], nextCursor: 'abc' });
+
+      const res = await fetch(baseUrl);
+
+      expect(res.status).toBe(200);
+      await expect(res.json()).resolves.toEqual({
+        items: [{ ...SUMMARY, receivedAt: '2026-12-10T10:00:00.000Z' }],
+        nextCursor: 'abc',
+      });
+    });
+
+    it('passes no filters when none are given', async () => {
+      await fetch(baseUrl);
+      expect(list).toHaveBeenCalledWith({});
+    });
+
+    it('converts limit to a number and passes every filter through', async () => {
+      const qs = new URLSearchParams({
+        limit: '5',
+        cursor: 'abc',
+        provider: 'mockpay',
+        merchantId: 'mrc_1001',
+        transactionId: 'txn_1',
+        operation: 'refund',
+        status: 'failed',
+        receivedFrom: '2026-12-01T00:00:00Z',
+        receivedTo: '2026-12-02T00:00:00Z',
+      });
+
+      expect((await fetch(`${baseUrl}?${qs.toString()}`)).status).toBe(200);
+      expect(list).toHaveBeenCalledWith({
+        limit: 5,
+        cursor: 'abc',
+        provider: 'mockpay',
+        merchantId: 'mrc_1001',
+        transactionId: 'txn_1',
+        operation: 'refund',
+        status: 'failed',
+        receivedFrom: '2026-12-01T00:00:00Z',
+        receivedTo: '2026-12-02T00:00:00Z',
+      });
+    });
+
+    it('drops unknown query parameters', async () => {
+      await fetch(`${baseUrl}?amountMinor=1&provider=mockpay`);
+      expect(list).toHaveBeenCalledWith({ provider: 'mockpay' });
+    });
+
+    it.each([
+      ['limit=0'],
+      ['limit=101'],
+      ['limit=abc'],
+      ['limit=2.5'],
+      ['status=settled'],
+      ['operation=transfer'],
+      ['receivedFrom=yesterday'],
+      ['receivedTo=2026-13-01T00:00:00Z'],
+      [`cursor=${'a'.repeat(65)}`],
+      [`provider=${'p'.repeat(129)}`],
+    ])('rejects %s with 400 without calling the service', async (qs) => {
+      const res = await fetch(`${baseUrl}?${qs}`);
+      expect(res.status).toBe(400);
+      expect(list).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('get', () => {
+    it('returns the event with its metadata', async () => {
+      const res = await fetch(`${baseUrl}/${ID}`);
+
+      expect(res.status).toBe(200);
+      await expect(res.json()).resolves.toEqual({
+        ...DETAIL,
+        receivedAt: '2026-12-10T10:00:00.000Z',
+      });
+      expect(findById).toHaveBeenCalledWith(ID);
+    });
+
+    it('rejects an id that is not a UUID with 400 without calling the service', async () => {
+      const res = await fetch(`${baseUrl}/evt_1`);
+      expect(res.status).toBe(400);
+      expect(findById).not.toHaveBeenCalled();
+    });
+
+    it('answers 404 when the service finds nothing', async () => {
+      findById.mockRejectedValue(new NotFoundException('Webhook event not found'));
+      const res = await fetch(`${baseUrl}/${ID}`);
+      expect(res.status).toBe(404);
+    });
+  });
+});

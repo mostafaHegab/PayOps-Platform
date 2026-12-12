@@ -400,6 +400,28 @@ Both use a HorizontalPodAutoscaler, which needs metrics-server (step 3 above).
   `APP_ENV=local`, and logs a warning at startup and on every skipped check. A running
   Compose container reads `.env` only when it's created: recreate it after changing the value.
 
+### Reading stored events (internal)
+
+Operations staff read stored events from two endpoints. They're under `/webhook-events`, not
+`/webhooks`, so the Ingress (which routes only `/webhooks/*`) doesn't expose them: there is no
+authentication yet, and they return merchant payment data. Reach them with
+`kubectl port-forward` (or locally on port 3000). Add authentication before exposing them.
+
+| Endpoint                  | Returns                                                                    |
+| ------------------------- | -------------------------------------------------------------------------- |
+| `GET /webhook-events`     | `200 {"items":[...],"nextCursor":"..."}`, newest first, without `metadata` |
+| `GET /webhook-events/:id` | `200` one event with `metadata`; `404` unknown id; `400` id not a UUID     |
+
+- **Filters** (optional, combined with AND): `provider`, `merchantId`, `transactionId`,
+  `operation`, `status`, `receivedFrom` (inclusive) and `receivedTo` (exclusive), as ISO 8601
+  times. `limit` is 1 to 100 (default 20). Invalid values answer `400`.
+- **Cursor pagination:** pass `nextCursor` back as `cursor` (with the same filters) until it
+  is `null`. Pages are ordered by `(received_at, id)` descending and continue after the
+  last row of the previous page (keyset pagination, served by the index on those two
+  columns), so events arriving meanwhile don't shift pages, and deep pages cost the same as
+  the first. There's no total count or page number. A cursor that points at no event
+  answers `400`.
+
 Integration tests run against the Compose infrastructure (migrations applied):
 
 ```bash
@@ -435,7 +457,7 @@ one without migrations, fails with the list of apps that have them.
 ```bash
 pnpm migration:run webhook-api               # apply pending migrations
 pnpm migration:show webhook-api              # [X] applied, [ ] pending
-pnpm migration:revert webhook-api            # undo the last one
+pnpm migration:revert webhook-api            # undo the last one (add -t none for one that opts out of transactions)
 pnpm migration:generate webhook-api <Name>   # diff entities vs database -> migrations/<Name>
 ```
 

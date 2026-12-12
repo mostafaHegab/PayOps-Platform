@@ -28,7 +28,8 @@ import type { WebhookOperation, WebhookStatus } from '../enums';
  */
 @Entity('webhook_events')
 @Unique('uq_webhook_events_provider_event', ['provider', 'eventId'])
-@Index('idx_webhook_events_received_at', ['receivedAt'])
+// Keyset pagination of the event list: ORDER BY received_at DESC, id DESC.
+@Index('idx_webhook_events_received_at_id', ['receivedAt', 'id'])
 // Same constraints as the migration, declared here so `migration:generate` doesn't try to
 // drop them. The DTO is the first line of defence; these stop bad rows from any other writer.
 @Check(
