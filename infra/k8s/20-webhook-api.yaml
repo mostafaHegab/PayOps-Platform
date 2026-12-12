@@ -40,11 +40,10 @@ metadata:
     app.kubernetes.io/name: webhook-api
     app.kubernetes.io/part-of: payops
 spec:
-  # Two replicas: one pod can crash, be restarted or be replaced during a rollout while the
-  # other keeps accepting webhooks. The Service spreads requests over the ready ones.
-  # When an autoscaler (HPA) is added, remove this field: the HPA owns the count then, and
-  # every `kubectl apply` would otherwise reset it to 2.
-  replicas: 2
+  # No `replicas` here: the HorizontalPodAutoscaler in 30-autoscaling.yaml owns the count
+  # (2 to 5 pods on CPU). With a fixed value, every `kubectl apply` would reset it and fight
+  # the autoscaler. At least two pods, so one can crash or be replaced during a rollout while
+  # the other keeps accepting webhooks.
   # Which pods belong to this Deployment. Must match the template's labels and can't be
   # changed after creation.
   selector:

@@ -240,13 +240,13 @@ pnpm compose:dev down
 shaped for a real cluster (`APP_ENV=production`); minikube only stands in for one. Everything
 lives in the `payops` namespace, each component behind a ClusterIP Service:
 
-- **webhook-api and ledger-worker:** a Deployment each, 2 pods. A deleted or crashed pod is
-  replaced at once, and a new version rolls out one pod at a time with no downtime
+- **webhook-api and ledger-worker:** a Deployment each, autoscaled between 2 and 5 pods
+  (see Autoscaling below). A deleted or crashed pod is replaced at once, and a new version rolls out one pod at a time with no downtime
   (`maxSurge: 1`, `maxUnavailable: 0`). An old pod is removed only after a new one has
   passed its startup and readiness probes and stayed ready for 15 s (`minReadySeconds`); a
   new version that never gets there leaves the old pods serving and the rollout fails after
   180 s (roll it back with `kubectl rollout undo`). The Service spreads requests over the ready
-  webhook-api pods; the two ledger-workers share the queue as competing consumers.
+  webhook-api pods; the ledger-workers share the queue as competing consumers.
 - **PostgreSQL, RabbitMQ (each with a PersistentVolumeClaim) and Redis:** bare Pods, not
   re-created if deleted. They need stable names and one-at-a-time replacement (RabbitMQ
   names its data after the hostname; two Postgres servers must never share a volume), which
@@ -269,16 +269,19 @@ kubectl -n payops create secret generic payops-secrets `
   --from-literal=webhook-signing-secret=change-me-local-only
 kubectl -n payops create configmap postgres-initdb --from-file=infra/postgres/initdb
 
-# 3. Everything else (files apply in name order), then wait
+# 3. metrics-server, for autoscaling (once per cluster; built into GKE)
+minikube addons enable metrics-server
+
+# 4. Everything else (files apply in name order), then wait
 kubectl apply -f infra/k8s/
 kubectl -n payops wait --for=condition=Ready pod --all --timeout=180s
 
-# 4. Migrations: the runtime image has no TypeORM CLI, so run them from your machine.
+# 5. Migrations: the runtime image has no TypeORM CLI, so run them from your machine.
 #    54322 avoids the Compose Postgres on 54321; a real env var overrides the .env value.
 kubectl -n payops port-forward svc/postgres 54322:5432    # in a second terminal
 $env:POSTGRES_PORT = '54322'; pnpm migration:run webhook-api
 
-# 5. Reach the API
+# 6. Reach the API
 kubectl -n payops port-forward svc/webhook-api 3000:3000  # then POST /webhooks/:provider
 ```
 
@@ -306,6 +309,36 @@ kubectl -n payops port-forward svc/webhook-api 3000:3000  # then POST /webhooks/
   them avoids mixing old and new pods:
   `kubectl -n payops delete rs webhook-api ledger-worker`.
 - **Reset:** `kubectl delete namespace payops` deletes everything, including the volumes.
+
+### Autoscaling
+
+`infra/k8s/30-autoscaling.yaml` scales each app between 2 and 5 pods:
+
+| App           | Scales up when either is exceeded                                            |
+| ------------- | ---------------------------------------------------------------------------- |
+| webhook-api   | average CPU 70% of the 100m request; average memory 80% of the 128Mi request |
+| ledger-worker | the same                                                                     |
+
+Both use a HorizontalPodAutoscaler, which needs metrics-server (step 3 above).
+
+- **Two metrics.** The HPA computes a pod count for each metric and uses the higher, so either
+  one can scale up, and it scales down only when both allow it.
+- **A backlog doesn't scale ledger-worker.** A queue consumer can fall far behind while its
+  CPU and memory stay low (each message mostly waits on I/O). Watch the queue length
+  (`rabbitmqctl list_queues`) until a queue-based metric is added.
+- **Memory is a weak signal for Node.js.** V8 keeps its heap after a peak, so memory often
+  doesn't fall when traffic does and can hold extra pods up after a burst; and memory that
+  keeps growing is usually a leak, which more pods don't fix. Keep the memory target above
+  the idle usage (`kubectl top pods`); if idle pods are near it, raise the memory request.
+- **Up fast, down slowly.** Both add up to 2 pods every 30 s, and remove at most 1 pod per
+  minute after 5 minutes of lower load, so a short dip doesn't remove pods needed again soon.
+- **The Deployments set no `replicas`;** the autoscalers own the count. Applying a
+  Deployment whose earlier version set `replicas` scales it to 1 for a moment, until its
+  autoscaler restores the minimum of 2.
+- **Ceiling.** Each pod opens its own Postgres pool (10 connections), so keep `maxReplicas`
+  x pool size within Postgres's `max_connections`.
+- **Check:** `kubectl -n payops get hpa` shows targets, current values and
+  replica counts; `kubectl -n payops describe hpa webhook-api` shows scaling events.
 
 ## Webhook API
 

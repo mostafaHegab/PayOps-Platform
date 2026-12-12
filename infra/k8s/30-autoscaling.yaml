@@ -1,0 +1,117 @@
+# Autoscaling for the two apps: a HorizontalPodAutoscaler each, on CPU and memory. Needs
+# metrics-server once per cluster (minikube: `minikube addons enable metrics-server`; GKE has
+# it built in).
+#
+# ledger-worker scales on CPU and memory only, so a backlog alone doesn't scale it: a
+# consumer can fall far behind while its CPU and memory stay low (each message mostly waits
+# on I/O). Watch the queue length (`rabbitmqctl list_queues`, later a Prometheus alert) until
+# a queue-based metric is added.
+#
+# With several metrics, the HPA computes a pod count for each and uses the highest: any one
+# of them can scale up, and it scales down only when all of them allow it.
+#
+# Utilization is measured against the container's *request* (100m CPU, 128Mi memory), not
+# its limit. Memory is a weaker signal than CPU for Node.js: V8 keeps its heap after a peak,
+# so memory often doesn't fall when traffic does, which can hold pods up after a burst; and
+# memory that keeps growing is usually a leak, which more pods don't fix. The memory target
+# must sit above the idle usage (check `kubectl top pods`); if idle pods are already near it,
+# raise the request rather than the target.
+#
+# Upper bound for both: every pod opens its own Postgres pool (TypeORM default 10), so
+# maxReplicas x pool size per service must fit Postgres's max_connections (default 100, or
+# the Cloud SQL tier's limit), together with the other services and admin connections.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: webhook-api
+  namespace: payops
+  labels:
+    app.kubernetes.io/name: webhook-api
+    app.kubernetes.io/part-of: payops
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: webhook-api
+  minReplicas: 2 # never fewer than two, for availability (see the Deployment)
+  maxReplicas: 5
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          # Percent of the pods' CPU *request* (100m), averaged over the pods: 70% = 70m per
+          # pod. desired = ceil(current replicas x current usage / target). Room is left
+          # above 70% so traffic can grow while new pods start (startup probe, 15 s
+          # minReadySeconds).
+          type: Utilization
+          averageUtilization: 70
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          # 80% of the 128Mi request, about 102Mi per pod on average. Above CPU's 70%: memory
+          # can't be reclaimed by throttling, and the 384Mi limit (OOM kill) is still far away.
+          type: Utilization
+          averageUtilization: 80
+  behavior:
+    # Scale up fast: add up to 2 pods every 30 s while above target.
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      policies:
+        - type: Pods
+          value: 2
+          periodSeconds: 30
+    # Scale down slowly: act on the highest recommendation of the last 5 minutes, then remove
+    # at most 1 pod per minute, so a short dip in traffic doesn't remove pods that are needed
+    # again a moment later (flapping).
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+        - type: Pods
+          value: 1
+          periodSeconds: 60
+---
+# Same targets and behaviour as webhook-api (same requests: 100m CPU, 128Mi memory); see the
+# comments there.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: ledger-worker
+  namespace: payops
+  labels:
+    app.kubernetes.io/name: ledger-worker
+    app.kubernetes.io/part-of: payops
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: ledger-worker
+  minReplicas: 2 # never fewer than two, for availability (see the Deployment)
+  maxReplicas: 5
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: 80
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      policies:
+        - type: Pods
+          value: 2
+          periodSeconds: 30
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+        - type: Pods
+          value: 1
+          periodSeconds: 60

@@ -37,11 +37,12 @@ metadata:
     app.kubernetes.io/name: ledger-worker
     app.kubernetes.io/part-of: payops
 spec:
-  # Two replicas consume the same queue as competing consumers: RabbitMQ hands each message
-  # to one of them, so a crash of one pod doesn't stop processing. Two events of the same
-  # transaction can then be handled at the same time or out of order, so handlers must stay
-  # idempotent and status must never move backwards (CLAUDE.md domain rules).
-  replicas: 2
+  # No `replicas` here: the HorizontalPodAutoscaler in 30-autoscaling.yaml owns the count (2
+  # to 5 pods on CPU and memory). The pods consume the same queue as competing consumers: RabbitMQ
+  # hands each message to one of them, so a crash of one pod doesn't stop processing. Two
+  # events of the same transaction can then be handled at the same time or out of order, so
+  # handlers must stay idempotent and status must never move backwards (CLAUDE.md domain
+  # rules).
   # Which pods belong to this Deployment. Must match the template's labels and can't be
   # changed after creation.
   selector:
