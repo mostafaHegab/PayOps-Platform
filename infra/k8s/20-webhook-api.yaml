@@ -1,0 +1,162 @@
+# webhook-api: receives provider webhooks, stores them, publishes to RabbitMQ.
+# ConfigMap + ReplicaSet (2 pods) + Service.
+# Image: build the runtime stage and load it into minikube (README "Kubernetes").
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: webhook-api-config
+  namespace: payops
+  labels:
+    app.kubernetes.io/name: webhook-api
+    app.kubernetes.io/part-of: payops
+data:
+  NODE_ENV: production # what the runtime image is built for
+  # Shaped for a real cluster (e.g. GKE); minikube only stands in for it. production hides
+  # /docs, turns off SQL query logging and makes startup refuse the signature bypass.
+  APP_ENV: production
+  PORT: '3000' # ConfigMap values are strings: quote numbers
+  LOG_LEVEL: info
+  HANDLER_TIMEOUT_MS: '5000'
+  HTTP_HEADERS_TIMEOUT_MS: '10000'
+  HTTP_REQUEST_TIMEOUT_MS: '15000'
+  HTTP_KEEP_ALIVE_TIMEOUT_MS: '65000'
+  # Service DNS names in this namespace, and the container ports behind them.
+  POSTGRES_HOST: postgres
+  POSTGRES_PORT: '5432'
+  POSTGRES_USER: webhook_api
+  POSTGRES_DB: webhook_api
+  REDIS_HOST: redis
+  REDIS_PORT: '6379'
+  RABBITMQ_HOST: rabbitmq
+  RABBITMQ_PORT: '5672'
+  RABBITMQ_VHOST: /
+---
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: webhook-api
+  namespace: payops
+  labels:
+    app.kubernetes.io/name: webhook-api
+    app.kubernetes.io/part-of: payops
+spec:
+  # Two replicas: one pod can crash, be restarted or be moved off a node while the other keeps
+  # accepting webhooks. The Service spreads requests over the ready ones.
+  replicas: 2
+  # Which pods this ReplicaSet owns: it keeps exactly `replicas` running pods with these
+  # labels, creating or deleting pods as needed. Must match the template's labels and can't
+  # be changed after creation. It also *adopts* existing pods with these labels (e.g. an old
+  # bare Pod), so delete those first.
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: webhook-api
+  # The pod template: a Pod spec without a name (pods are named webhook-api-<random>).
+  #
+  # A ReplicaSet never changes pods that already exist: after editing the template (new
+  # image, new config), delete the pods and it re-creates them from the new template.
+  # Deployments do that for you as a rolling update; this is the step before them.
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: webhook-api
+        app.kubernetes.io/part-of: payops
+    spec:
+      automountServiceAccountToken: false # the app never calls the Kubernetes API
+      # Required here, not just tidy: Service links would set REDIS_PORT=tcp://10.x.x.x:6379 and
+      # POSTGRES_PORT/RABBITMQ_PORT likewise, and env validation would reject them.
+      enableServiceLinks: false
+      # Kubernetes has no depends_on. If Postgres or RabbitMQ isn't up yet, the app fails at
+      # startup and the kubelet restarts it (restartPolicy: Always, the default) with a growing
+      # back-off (CrashLoopBackOff) until the dependencies are ready.
+      #
+      # On delete, SIGTERM goes to node (PID 1, see the Dockerfile); Nest's shutdown hooks close
+      # the server and connections. After this many seconds the kubelet sends SIGKILL.
+      terminationGracePeriodSeconds: 30
+      # Spread the replicas over nodes, so one node failing doesn't take all of them. Prefer,
+      # don't require (ScheduleAnyway): minikube has a single node. On GKE add a second entry
+      # with topologyKey topology.kubernetes.io/zone to spread over zones too.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: webhook-api
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000 # the image's `node` user
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: webhook-api
+          image: payops/webhook-api:local
+          # Never pull: the image exists only inside minikube (minikube image load). If it's
+          # missing the Pod shows ErrImageNeverPull instead of trying Docker Hub.
+          imagePullPolicy: Never
+          ports:
+            - name: http
+              containerPort: 3000
+          envFrom:
+            - configMapRef:
+                name: webhook-api-config
+          env:
+            # Secrets by key, so names in the Secret don't have to match the app's variables.
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: payops-secrets, key: webhook-api-db-password }
+            - name: RABBITMQ_USER
+              valueFrom:
+                secretKeyRef: { name: payops-secrets, key: rabbitmq-user }
+            - name: RABBITMQ_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: payops-secrets, key: rabbitmq-password }
+            - name: WEBHOOK_SIGNING_SECRET
+              valueFrom:
+                secretKeyRef: { name: payops-secrets, key: webhook-signing-secret }
+          # The kubelet makes these HTTP calls itself, so the image needs no curl. Probes go
+          # through the app's HTTP server, so they're also subject to HANDLER_TIMEOUT_MS.
+          startupProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 2
+            failureThreshold: 30 # up to 60 s to boot
+          # Liveness: is the process stuck? Restarts the container. Must not depend on
+          # Postgres/RabbitMQ, or an outage there would restart every pod at once.
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          # Readiness: should it get traffic? Failing removes it from the Service, no restart.
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 2
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            # Memory limit only: a CPU limit throttles Node's event loop and hurts latency.
+            limits: { memory: 384Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true # logs go to stdout; nothing is written to disk
+            capabilities:
+              drop: [ALL]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: webhook-api
+  namespace: payops
+  labels:
+    app.kubernetes.io/name: webhook-api
+    app.kubernetes.io/part-of: payops
+spec:
+  # ClusterIP: reachable inside the cluster only. From your machine, use kubectl
+  # port-forward (README); an Ingress comes later.
+  selector:
+    app.kubernetes.io/name: webhook-api
+  ports:
+    - name: http
+      port: 3000
+      targetPort: http

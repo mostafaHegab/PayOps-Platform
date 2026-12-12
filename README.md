@@ -24,7 +24,7 @@ It is a learning project, built in phases over a 32-week roadmap. All data is sy
 - **Backend:** Node.js 26, TypeScript (strict), NestJS, PostgreSQL, RabbitMQ, Redis
 - **Frontend:** React, TypeScript, Vite, TanStack Query, shadcn/ui, Tailwind
 - **AI service:** Python 3.12+, FastAPI, Pydantic v2, pgvector
-- **Infra:** Docker, Kubernetes (kind), Helm, GitHub Actions, GCP
+- **Infra:** Docker, Kubernetes (minikube locally), Helm, GitHub Actions, GCP
 - **Observability:** Pino JSON logs, OpenTelemetry, Prometheus, Grafana
 - **Monorepo:** pnpm workspaces, Nx
 
@@ -234,6 +234,72 @@ pnpm compose:dev down
 - To avoid repeating `-f`, set `COMPOSE_FILE=compose.yaml:compose.dev.yaml` (use `;` as the
   separator on Windows) in your shell or in the git-ignored root `.env`.
 
+## Kubernetes (minikube)
+
+`infra/k8s/` holds plain manifests for a local cluster, a step before the Helm chart. They are
+shaped for a real cluster (`APP_ENV=production`); minikube only stands in for one. Everything
+lives in the `payops` namespace, each component behind a ClusterIP Service:
+
+- **webhook-api and ledger-worker:** a ReplicaSet each, 2 pods (`webhook-api-<random>`). A
+  deleted or crashed pod is replaced at once. The Service spreads requests over the ready
+  webhook-api pods; the two ledger-workers share the queue as competing consumers.
+- **PostgreSQL, RabbitMQ (each with a PersistentVolumeClaim) and Redis:** bare Pods, not
+  re-created if deleted. They need stable names and one-at-a-time replacement (RabbitMQ
+  names its data after the hostname; two Postgres servers must never share a volume), which
+  is a StatefulSet, not a ReplicaSet. Deployments for the apps and StatefulSets for the
+  infrastructure come next.
+
+```powershell
+# 1. Build the runtime images and copy them into minikube (it can't see Docker Desktop's images)
+docker build --target runtime -f services/webhook-api/Dockerfile -t payops/webhook-api:local .
+docker build --target runtime -f services/ledger-worker/Dockerfile -t payops/ledger-worker:local .
+minikube image load payops/webhook-api:local payops/ledger-worker:local
+
+# 2. Namespace, then the Secret and the init-script ConfigMap (kept out of git; synthetic values)
+kubectl apply -f infra/k8s/00-namespace.yaml
+kubectl -n payops create secret generic payops-secrets `
+  --from-literal=postgres-admin-password=payops-local `
+  --from-literal=webhook-api-db-password=webhook-api-local `
+  --from-literal=ledger-worker-db-password=ledger-worker-local `
+  --from-literal=rabbitmq-user=payops `
+  --from-literal=rabbitmq-password=payops-local `
+  --from-literal=webhook-signing-secret=change-me-local-only
+kubectl -n payops create configmap postgres-initdb --from-file=infra/postgres/initdb
+
+# 3. Everything else (files apply in name order), then wait
+kubectl apply -f infra/k8s/
+kubectl -n payops wait --for=condition=Ready pod --all --timeout=180s
+
+# 4. Migrations: the runtime image has no TypeORM CLI, so run them from your machine.
+#    54322 avoids the Compose Postgres on 54321; a real env var overrides the .env value.
+kubectl -n payops port-forward svc/postgres 54322:5432    # in a second terminal
+$env:POSTGRES_PORT = '54322'; pnpm migration:run webhook-api
+
+# 5. Reach the API
+kubectl -n payops port-forward svc/webhook-api 3000:3000  # then POST /webhooks/:provider
+```
+
+- **Check the context first.** `kubectl config current-context` must be `minikube`; add
+  `--context minikube` to be sure the manifests never land on another cluster.
+- **Startup order.** Kubernetes has no `depends_on`. The apps exit if Postgres or RabbitMQ
+  isn't reachable yet and the kubelet restarts them with back-off, so a few restarts on the
+  first start are expected (`kubectl -n payops logs <pod> --previous` shows why).
+- **Probes.** Liveness uses `/healthz` (process only, so a database outage doesn't restart every
+  pod), readiness uses `/readyz` (Postgres and RabbitMQ checks; failing takes the pod out of
+  its Service without restarting it), and a startup probe covers slow boots.
+- **Security.** Every container runs as its image's non-root user with all capabilities
+  dropped, no privilege escalation and no service-account token; the apps and Redis also
+  have a read-only root filesystem. `enableServiceLinks: false` stops Kubernetes from injecting
+  variables such as `REDIS_PORT=tcp://…`, which would clash with the app settings.
+- **Updates.** Images use `imagePullPolicy: Never`. A ReplicaSet never changes pods that
+  already exist, so after a rebuild (load the image again) or a ConfigMap change, apply and
+  then delete the pods: `kubectl -n payops delete pod -l app.kubernetes.io/name=webhook-api`.
+  That deletes all replicas at once, so there's a short outage; a Deployment's rolling update
+  avoids it.
+- **Switching from the old bare Pods:** a ReplicaSet adopts any pod that matches its
+  selector, so delete them first: `kubectl -n payops delete pod webhook-api ledger-worker`.
+- **Reset:** `kubectl delete namespace payops` deletes everything, including the volumes.
+
 ## Webhook API
 
 `POST /webhooks/:provider` accepts a payment event signed with HMAC-SHA256 in the
@@ -356,6 +422,7 @@ services/ai-copilot/    AI Copilot and MCP server            (planned)
 services/wallet/        Wallets and transfers                (planned)
 evals/                  Golden datasets and eval runner      (planned)
 infra/postgres/initdb/  PostgreSQL init scripts (database per service)
+infra/k8s/              Kubernetes manifests for minikube (ReplicaSets, Pods, Services)
 infra/helm/             Helm chart                           (planned)
 docs/adr/               Architecture decision records
 packages/common/        Shared NestJS code: env, logging, Swagger, health, metrics,

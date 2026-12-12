@@ -1,0 +1,15 @@
+# Plain Kubernetes manifests for a local cluster (minikube). A first step before the Helm
+# chart: one file per component, bare Pods (no Deployments yet). See README "Kubernetes".
+#
+# Files are numbered so `kubectl apply -f infra/k8s/` creates the namespace first (kubectl
+# applies a directory in file-name order).
+#
+# Not in git, created with kubectl before applying (README):
+#   - Secret    payops-secrets   passwords and the webhook signing secret
+#   - ConfigMap postgres-initdb  infra/postgres/initdb, so there is one copy of the script
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: payops
+  labels:
+    app.kubernetes.io/part-of: payops

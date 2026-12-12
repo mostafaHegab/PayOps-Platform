@@ -1,0 +1,69 @@
+# Redis: cache and rate limits only, never money state, so no persistent volume.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: redis
+  namespace: payops
+  labels:
+    app.kubernetes.io/name: redis
+    app.kubernetes.io/part-of: payops
+spec:
+  automountServiceAccountToken: false
+  enableServiceLinks: false # see 10-postgres.yaml
+  securityContext:
+    # The image's redis user (uid 999); skip the root-then-drop step of its entrypoint.
+    runAsNonRoot: true
+    runAsUser: 999
+    runAsGroup: 1000
+    fsGroup: 1000
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: redis
+      image: redis:8-alpine
+      ports:
+        - name: redis
+          containerPort: 6379
+      volumeMounts:
+        # Redis's working directory. emptyDir lives as long as the Pod, which is what we want.
+        - name: data
+          mountPath: /data
+      # redis-cli exits 0 even on an error reply (e.g. LOADING), so check for PONG itself.
+      readinessProbe:
+        exec:
+          command: [sh, -c, 'redis-cli ping | grep -q PONG']
+        periodSeconds: 10
+        timeoutSeconds: 3
+      livenessProbe:
+        exec:
+          command: [sh, -c, 'redis-cli ping | grep -q PONG']
+        initialDelaySeconds: 10
+        periodSeconds: 20
+        timeoutSeconds: 3
+      resources:
+        requests: { cpu: 50m, memory: 64Mi }
+        limits: { memory: 256Mi }
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true # Redis writes only to /data
+        capabilities:
+          drop: [ALL]
+  volumes:
+    - name: data
+      emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  namespace: payops
+  labels:
+    app.kubernetes.io/name: redis
+    app.kubernetes.io/part-of: payops
+spec:
+  selector:
+    app.kubernetes.io/name: redis
+  ports:
+    - name: redis
+      port: 6379
+      targetPort: redis

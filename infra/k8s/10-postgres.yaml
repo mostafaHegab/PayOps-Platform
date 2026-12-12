@@ -1,0 +1,124 @@
+# PostgreSQL: one instance, one database + role per service (infra/postgres/initdb).
+# Data lives on a PersistentVolumeClaim, so it survives deleting and re-creating the Pod.
+# The init script runs only when the data directory is empty; to re-run it, delete the PVC.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postgres-data
+  namespace: payops
+  labels:
+    app.kubernetes.io/name: postgres
+    app.kubernetes.io/part-of: payops
+spec:
+  accessModes: [ReadWriteOnce] # mounted read-write by one node at a time
+  resources:
+    requests:
+      storage: 2Gi
+  # No storageClassName: use the cluster default (minikube: "standard", a host path).
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: postgres
+  namespace: payops
+  labels:
+    app.kubernetes.io/name: postgres # the Service below selects Pods by this label
+    app.kubernetes.io/part-of: payops
+spec:
+  # Postgres doesn't call the Kubernetes API: don't give it an API token.
+  automountServiceAccountToken: false
+  # Without this, Kubernetes injects variables for every Service in the namespace, e.g.
+  # POSTGRES_PORT=tcp://10.x.x.x:5432 for the Service "postgres", which clashes with the
+  # image's own POSTGRES_* settings.
+  enableServiceLinks: false
+  securityContext:
+    # The image normally starts as root and drops to postgres (uid 70 in the Alpine image).
+    # Starting directly as uid 70 works when the data directory is writable by it.
+    runAsNonRoot: true
+    runAsUser: 70
+    runAsGroup: 70
+    # Volumes that support it are made group-owned by 70 so the postgres user can write them.
+    fsGroup: 70
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: postgres
+      image: postgres:18-alpine
+      ports:
+        - name: postgres
+          containerPort: 5432
+      env:
+        # Admin account: for you and tooling, not for the services.
+        - name: POSTGRES_USER
+          value: payops
+        - name: POSTGRES_DB
+          value: payops
+        - name: POSTGRES_PASSWORD
+          valueFrom:
+            secretKeyRef: { name: payops-secrets, key: postgres-admin-password }
+        # Read by the init script to create each service's role.
+        - name: WEBHOOK_API_DB_PASSWORD
+          valueFrom:
+            secretKeyRef: { name: payops-secrets, key: webhook-api-db-password }
+        - name: LEDGER_WORKER_DB_PASSWORD
+          valueFrom:
+            secretKeyRef: { name: payops-secrets, key: ledger-worker-db-password }
+      volumeMounts:
+        # Postgres 18 keeps data in a versioned subfolder (18/docker); mount the parent.
+        - name: data
+          mountPath: /var/lib/postgresql
+        - name: initdb
+          mountPath: /docker-entrypoint-initdb.d
+          readOnly: true
+      # startupProbe holds off the other probes until the first successful check, so a slow
+      # first start (initdb + init scripts) isn't killed by liveness. -h 127.0.0.1 forces
+      # TCP: during init the temporary server listens on the Unix socket only, so a TCP
+      # check passes only once init has finished (same reasoning as compose.yaml).
+      startupProbe:
+        exec:
+          command: [pg_isready, -h, 127.0.0.1, -U, payops, -d, payops]
+        periodSeconds: 2
+        failureThreshold: 60 # up to 2 minutes
+      readinessProbe:
+        exec:
+          command: [pg_isready, -h, 127.0.0.1, -U, payops, -d, payops]
+        periodSeconds: 10
+        timeoutSeconds: 5
+      livenessProbe:
+        exec:
+          command: [pg_isready, -h, 127.0.0.1, -U, payops, -d, payops]
+        periodSeconds: 20
+        timeoutSeconds: 5
+        failureThreshold: 3
+      resources:
+        requests: { cpu: 100m, memory: 256Mi }
+        limits: { memory: 512Mi }
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+  volumes:
+    - name: data
+      persistentVolumeClaim:
+        claimName: postgres-data
+    - name: initdb
+      configMap:
+        name: postgres-initdb
+---
+# Stable DNS name "postgres" (postgres.payops.svc.cluster.local) in front of the Pod, whose
+# own IP changes every time it is re-created.
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: payops
+  labels:
+    app.kubernetes.io/name: postgres
+    app.kubernetes.io/part-of: payops
+spec:
+  selector:
+    app.kubernetes.io/name: postgres
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres

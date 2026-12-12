@@ -52,6 +52,7 @@ apps/ops-console/         React + TS — ops console and Copilot UI     (Phase 2
 services/ai-copilot/      Python + FastAPI — AI Copilot, MCP server   (Phase 3 skeleton, Phase 5)
 services/wallet/          NestJS — wallets and transfers              (Phase 4)
 evals/                    Golden datasets, eval runner, reports      (Phase 5)
+infra/k8s/                Kubernetes manifests for minikube (apps: ReplicaSets; infra: Pods; pre-Helm)
 infra/helm/               Helm chart for all services
 docs/                     ADRs, runbooks, PRDs, benchmark results
 packages/common/          Shared NestJS code (@payops/common): env base, logging, Swagger, health, metrics, HTTP timeouts
@@ -63,7 +64,7 @@ scripts/                  Seed data, load tests, drills
 - **Backend:** Node.js 26, TypeScript 6 (strict), NestJS, PostgreSQL, RabbitMQ, Redis
 - **Frontend:** React, TypeScript, Vite, TanStack Query, React Router, shadcn/ui, Tailwind
 - **AI service:** Python 3.12+, uv, FastAPI, Pydantic v2, pgvector, httpx, pytest, ruff, mypy
-- **Infra:** Docker, Docker Compose, Kubernetes (kind locally), Helm, GitHub Actions, GCP (Cloud Run, Cloud SQL, Secret Manager, Pub/Sub)
+- **Infra:** Docker, Docker Compose, Kubernetes (minikube locally), Helm, GitHub Actions, GCP (Cloud Run, Cloud SQL, Secret Manager, Pub/Sub)
 - **Observability:** Pino JSON logs, OpenTelemetry traces, Prometheus metrics, Grafana
 
 ## Commands
@@ -106,6 +107,8 @@ uv run ruff check . && uv run mypy .
 # Docker images: build from the repo root (services include packages/common)
 docker build -f services/webhook-api/Dockerfile -t payops/webhook-api .                # start (production)
 docker build --target dev -f services/webhook-api/Dockerfile -t payops/webhook-api:dev . # start:dev (mount src/, see README)
+# Kubernetes (minikube): setup steps in README "Kubernetes (minikube)"
+kubectl apply -f infra/k8s/   # after the payops-secrets Secret and postgres-initdb ConfigMap exist
 helm upgrade --install payops infra/helm/payops -f infra/helm/payops/values-dev.yaml
 ```
 
