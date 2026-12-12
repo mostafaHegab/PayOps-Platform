@@ -319,7 +319,23 @@ path. `synchronize` is always off: the schema changes only through
 migrations. In the Compose stack, run migrations from your machine before starting the apps.
 
 Every service also exposes `/healthz`, `/readyz` and `/metrics` (Prometheus), provided by
-`@payops/common`.
+`@payops/common`:
+
+- `GET /healthz` (liveness) answers `200 {"status":"ok"}` while the process is up. It doesn't
+  check whether dependencies are up; it answers `503` only when a restart is the fix (a
+  RabbitMQ or Redis client gave up reconnecting, see below).
+- `GET /readyz` (readiness) checks, in parallel and with a 1.5 s timeout each, only the
+  dependencies the service registers: webhook-api checks Postgres (`SELECT 1`) and RabbitMQ,
+  ledger-worker checks RabbitMQ (Redis is checked with `PING` once a service uses it). All up:
+  `200 {"status":"ok","checks":{"postgres":"up","rabbitmq":"up"}}`. Any down: `503` with
+  `"status":"unavailable"` and the same `checks`. Failures are logged when a check goes down
+  or recovers, not on every probe.
+- **Reconnects.** If the RabbitMQ connection, a channel or a consumer is lost, the service
+  rebuilds everything (exchanges, queues, bindings, consumers); ioredis reconnects Redis by
+  itself. Both wait with exponential backoff and full jitter (0.5 s doubling to 30 s) and give
+  up after 20 failed attempts in a row. While reconnecting, `/readyz` answers 503 and
+  publishing fails at once; after giving up, `/healthz` answers 503 so Kubernetes restarts
+  the pod. Messages delivered but not acked before the drop are redelivered.
 
 ## Domain rules
 

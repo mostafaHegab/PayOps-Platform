@@ -1,63 +1,15 @@
 import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import amqp from 'amqplib';
-
-export interface RabbitmqExchange {
-  name: string;
-  /** topic: route by pattern (`webhook.#`); fanout: every bound queue gets every message. */
-  type: 'topic' | 'fanout' | 'direct';
-}
-
-export interface RabbitmqQueueBinding {
-  /** Exchange to bind to; list it in `exchanges` too so it exists before the binding. */
-  exchange: string;
-  /** Routing-key pattern, e.g. `webhook.#` (topic exchanges: `*` = one word, `#` = zero or more). */
-  pattern: string;
-}
-
-export interface RabbitmqQueue {
-  /** Durable queue name, owned by the consuming service (e.g. `ledger-worker.webhook-events`). */
-  name: string;
-  bindings: RabbitmqQueueBinding[];
-}
-
-export interface RabbitmqModuleOptions {
-  /** Exchanges this service publishes to or binds queues to; asserted at startup. */
-  exchanges: RabbitmqExchange[];
-  /** Queues this service consumes from; asserted as durable and bound at startup. */
-  queues?: RabbitmqQueue[];
-  /**
-   * Max unacknowledged messages the broker delivers to this process at once (consumer
-   * channel). Bounds memory and in-flight work; the rest wait in the queue. Default 10.
-   */
-  prefetch?: number;
-}
-
-/** A delivered message, parsed. */
-export interface ConsumedMessage {
-  /** JSON-parsed body. Not validated: the handler must check its shape. */
-  body: unknown;
-  routingKey: string;
-  messageId: string | undefined;
-  headers: Record<string, unknown>;
-  /** True when the broker delivered this message before (e.g. a consumer died before acking). */
-  redelivered: boolean;
-}
-
-/** Handles one message. Resolve to ack it; reject to nack it (see RabbitmqService.consume). */
-export type MessageHandler = (message: ConsumedMessage) => Promise<void>;
+import { fullJitterDelayMs } from '../../utils';
+import type {
+  ConsumerRegistration,
+  MessageHandler,
+  PublishOptions,
+  RabbitmqModuleOptions,
+} from './rabbitmq.interfaces';
 
 export const RABBITMQ_OPTIONS = Symbol('RABBITMQ_OPTIONS');
-
-export interface PublishOptions {
-  /** AMQP message headers, e.g. `x-correlation-id`. */
-  headers?: Record<string, string>;
-  /**
-   * Stable id consumers deduplicate on (their inbox table). Must be the same on every
-   * redelivery of the same business event, so derive it from business keys, not a random id.
-   */
-  messageId?: string;
-}
 
 /** Fail fast if the broker doesn't accept the connection (every outbound call has a timeout). */
 const CONNECT_TIMEOUT_MS = 5_000;
@@ -65,36 +17,60 @@ const CONNECT_TIMEOUT_MS = 5_000;
 const PUBLISH_CONFIRM_TIMEOUT_MS = 3_000;
 const DEFAULT_PREFETCH = 10;
 
+/** Reconnect backoff: the n-th wait is random in [0, min(MAX, BASE * 2^n)] ("full jitter"). */
+export const RECONNECT_BASE_DELAY_MS = 500;
+export const RECONNECT_MAX_DELAY_MS = 30_000;
 /**
- * One AMQP connection and channel per service, configured from the RABBITMQ_* settings
- * (see `RabbitMqEnvironmentVariables`).
+ * Attempts before giving up (about 5 minutes on average). Then isAlive() turns false, the
+ * liveness probe fails and Kubernetes restarts the pod, which starts over cleanly.
+ */
+export const MAX_RECONNECT_ATTEMPTS = 20;
+
+/**
+ * One AMQP connection per service, configured from the RABBITMQ_* settings (see
+ * `RabbitMqEnvironmentVariables`), with a confirm channel for publishing and a separate
+ * channel for consuming.
  *
- * The channel is a *confirm* channel: the broker acks every message once it has taken
+ * The publish channel is a *confirm* channel: the broker acks every message once it has taken
  * responsibility for it (routed it, and written it to disk for durable queues), and
  * publish() resolves only then. A plain channel's publish only writes to the socket, so a
  * message can be lost with no error if the connection drops right after.
  *
- * onModuleInit connects and asserts the configured exchanges as durable, so they exist
- * before the first publish and survive a broker restart. If the broker is unreachable the
- * app fails to start, which is what we want behind a readiness probe.
- * onModuleDestroy closes the channel, then the connection, on shutdown (SIGTERM).
+ * Startup: onModuleInit connects and asserts the configured exchanges and queues as durable.
+ * If the broker is unreachable the app fails to start (the kubelet restarts it).
  *
- * Not reconnect-safe yet: if the broker drops the connection after startup, publish()
- * throws until the service restarts.
+ * Reconnect: if the connection, either channel or a consumer is lost after startup (broker
+ * restart, network drop, channel error, queue deleted), everything is torn down and rebuilt:
+ * connect, assert exchanges/queues/bindings, re-subscribe every consumer. Attempts are spaced
+ * with exponential backoff and full jitter, so many pods don't reconnect in lockstep, and
+ * capped at MAX_RECONNECT_ATTEMPTS. While disconnected, isHealthy() is false (readiness 503)
+ * and publish() throws at once. Messages that were delivered but not acked on the old channel
+ * are redelivered by the broker (at-least-once), so consumers must stay idempotent.
+ *
+ * onModuleDestroy stops reconnecting, cancels consumers, then closes the channels and the
+ * connection (SIGTERM).
  */
 @Injectable()
 export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(RabbitmqService.name);
-  // amqplib 2: connect() returns a ChannelModel (the connection plus channel factories).
+  // The current connection and its channels; all undefined while disconnected. amqplib 2:
+  // connect() returns a ChannelModel (the connection plus channel factories).
   private connection?: amqp.ChannelModel;
   private channel?: amqp.ConfirmChannel;
   /** Separate channel for consuming, so prefetch and consumer errors don't affect publishing. */
   private consumerChannel?: amqp.Channel;
-  private readonly consumerTags: string[] = [];
+  private consumerTags: string[] = [];
+  private readonly consumers: ConsumerRegistration[] = [];
+  /** Why the last connection was lost; kept until a reconnect succeeds. For logs and /readyz. */
+  private lostReason?: string;
+  private reconnectTimer?: NodeJS.Timeout;
+  private reconnectAttempts = 0;
+  private gaveUp = false;
+  private shuttingDown = false;
 
   /**
    * @param config Reads the RABBITMQ_* connection settings.
-   * @param options Exchanges to assert at startup (from `RabbitmqModule.forRoot`).
+   * @param options Exchanges and queues to assert (from `RabbitmqModule.forRoot`).
    */
   constructor(
     private readonly config: ConfigService,
@@ -102,25 +78,12 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   /**
-   * Connects to the broker, opens one confirm channel and asserts every configured exchange as
-   * durable. Rejects (and so stops app startup) if the broker is unreachable within
-   * CONNECT_TIMEOUT_MS or an exchange exists with a different type.
+   * Connects and asserts every configured exchange and queue. Rejects (and so stops app
+   * startup) if the broker is unreachable within CONNECT_TIMEOUT_MS or an exchange exists
+   * with a different type. No retries here: a failed start is retried by the kubelet.
    */
   async onModuleInit(): Promise<void> {
-    // Credentials are only in the URL, which is never logged.
-    this.connection = await amqp.connect(this.buildUrl(), { timeout: CONNECT_TIMEOUT_MS });
-    this.channel = await this.connection.createConfirmChannel();
-    for (const { name, type } of this.options.exchanges) {
-      await this.channel.assertExchange(name, type, { durable: true });
-    }
-    for (const queue of this.options.queues ?? []) {
-      // durable: the queue (and its persistent messages) survive a broker restart, so events
-      // published while this service is down wait for it instead of being dropped.
-      await this.channel.assertQueue(queue.name, { durable: true });
-      for (const { exchange, pattern } of queue.bindings) {
-        await this.channel.bindQueue(queue.name, exchange, pattern);
-      }
-    }
+    await this.connect();
     this.logger.log(
       {
         exchanges: this.options.exchanges.map((e) => e.name),
@@ -131,19 +94,28 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Cancels consumers, then closes the channels and the connection, on shutdown. Errors are logged, not thrown,
-   * so a broker that is already gone doesn't block the rest of the shutdown.
+   * Stops reconnecting, cancels consumers, then closes the channels and the connection.
+   * Errors are logged, not thrown, so a broker that is already gone doesn't block the rest of
+   * the shutdown.
    */
   async onModuleDestroy(): Promise<void> {
+    this.shuttingDown = true;
+    clearTimeout(this.reconnectTimer);
+    // Detach first, so the 'close' events our own close() causes aren't seen as a lost connection.
+    const { connection, channel, consumerChannel, consumerTags } = this;
+    this.connection = this.channel = this.consumerChannel = undefined;
+    if (!connection) {
+      return;
+    }
     try {
       // Stop deliveries first. Messages delivered but not yet acked go back to the queue when
       // the channel closes and are redelivered later (at-least-once).
-      for (const tag of this.consumerTags) {
-        await this.consumerChannel?.cancel(tag);
+      for (const tag of consumerTags) {
+        await consumerChannel?.cancel(tag);
       }
-      await this.consumerChannel?.close();
-      await this.channel?.close();
-      await this.connection?.close();
+      await consumerChannel?.close();
+      await channel?.close();
+      await connection.close();
       this.logger.log('RabbitMQ connection closed');
     } catch (err) {
       this.logger.error({ err }, 'error closing RabbitMQ connection');
@@ -213,7 +185,7 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
   /**
    * Starts consuming `queue` (declared via `RabbitmqModule.forRoot({ queues })`). Each message
    * body is parsed as JSON and passed to `handler`, one at a time per delivery, with up to
-   * `prefetch` in flight.
+   * `prefetch` in flight. The consumer is remembered and re-subscribed after a reconnect.
    *
    * Acknowledgement: the message is acked after `handler` resolves, so a crash mid-handler
    * means redelivery, never loss (handlers must be idempotent). If the body isn't JSON or the
@@ -231,22 +203,218 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
     if (!connection) {
       throw new Error('RabbitMQ connection is not open');
     }
-    if (!this.consumerChannel) {
-      this.consumerChannel = await connection.createChannel();
-      await this.consumerChannel.prefetch(this.options.prefetch ?? DEFAULT_PREFETCH);
-    }
-    const channel = this.consumerChannel;
+    const registration = { queue, handler };
+    this.consumerChannel ??= await this.openConsumerChannel(connection);
+    this.consumerTags.push(await this.subscribe(this.consumerChannel, registration));
+    this.consumers.push(registration);
+    this.logger.log({ queue }, 'RabbitMQ consumer started');
+  }
 
+  /**
+   * For readiness: connected, with the channels open and every consumer subscribed.
+   * @returns false while reconnecting, after giving up, and before startup.
+   */
+  isHealthy(): boolean {
+    return this.connection !== undefined;
+  }
+
+  /**
+   * For liveness: false only after MAX_RECONNECT_ATTEMPTS failed in a row. Only a restart
+   * helps then, so the liveness probe should fail. Reconnecting is still "alive".
+   * @returns false once reconnecting has given up.
+   */
+  isAlive(): boolean {
+    return !this.gaveUp;
+  }
+
+  /**
+   * Why isHealthy() is false, for logs.
+   * @returns The cause of the last lost connection (e.g. 'connection closed'), or undefined
+   *   while connected or before the first connect.
+   */
+  getBrokenReason(): string | undefined {
+    return this.connection ? undefined : this.lostReason;
+  }
+
+  /**
+   * Opens a connection and sets everything up on it: publish channel, exchanges, queues,
+   * bindings, consumer channel and consumers. The new connection becomes current only when
+   * all of that succeeded; on failure it is closed and the error rethrown.
+   * @throws Error if connecting or any setup step fails, or the connection closes meanwhile.
+   */
+  private async connect(): Promise<void> {
+    // Credentials are only in the URL, which is never logged.
+    const connection = await amqp.connect(this.buildUrl(), { timeout: CONNECT_TIMEOUT_MS });
+    let closedDuringSetup = false;
+    // 'error' is always followed by 'close'; 'close' drives the recovery. An 'error' event
+    // without a listener would crash the process, so log it.
+    connection.on('error', (err: Error) => this.logger.warn({ err }, 'RabbitMQ connection error'));
+    connection.on('close', () => {
+      if (this.connection === connection) {
+        this.handleConnectionLost('connection closed');
+      } else {
+        closedDuringSetup = true; // not current yet (or a connection we already dropped)
+      }
+    });
+    try {
+      const channel = await connection.createConfirmChannel();
+      this.watchChannel(channel, connection, 'publish channel');
+      for (const { name, type } of this.options.exchanges) {
+        await channel.assertExchange(name, type, { durable: true });
+      }
+      for (const queue of this.options.queues ?? []) {
+        // durable: the queue (and its persistent messages) survive a broker restart, so events
+        // published while this service is down wait for it instead of being dropped.
+        await channel.assertQueue(queue.name, { durable: true });
+        for (const { exchange, pattern } of queue.bindings) {
+          await channel.bindQueue(queue.name, exchange, pattern);
+        }
+      }
+      let consumerChannel: amqp.Channel | undefined;
+      const consumerTags: string[] = [];
+      if (this.consumers.length > 0) {
+        consumerChannel = await this.openConsumerChannel(connection);
+        for (const registration of this.consumers) {
+          consumerTags.push(await this.subscribe(consumerChannel, registration));
+        }
+      }
+      if (closedDuringSetup) {
+        throw new Error('RabbitMQ connection closed during setup');
+      }
+      this.connection = connection;
+      this.channel = channel;
+      this.consumerChannel = consumerChannel;
+      this.consumerTags = consumerTags;
+    } catch (err) {
+      await connection.close().catch(() => undefined); // may already be closed
+      throw err;
+    }
+  }
+
+  /**
+   * Opens the consuming channel with the configured prefetch and watches it for closing.
+   * @param connection The connection to open it on.
+   * @returns The new channel.
+   */
+  private async openConsumerChannel(connection: amqp.ChannelModel): Promise<amqp.Channel> {
+    const channel = await connection.createChannel();
+    this.watchChannel(channel, connection, 'consumer channel');
+    await channel.prefetch(this.options.prefetch ?? DEFAULT_PREFETCH);
+    return channel;
+  }
+
+  /**
+   * Subscribes one consumer. If the broker cancels it (e.g. the queue was deleted), the
+   * connection is treated as lost so the reconnect re-declares the queue and re-subscribes.
+   * @param channel The consumer channel.
+   * @param registration Queue and handler.
+   * @returns The consumer tag, for cancelling on shutdown.
+   */
+  private async subscribe(
+    channel: amqp.Channel,
+    { queue, handler }: ConsumerRegistration,
+  ): Promise<string> {
     const { consumerTag } = await channel.consume(queue, (msg) => {
-      // null means the broker cancelled the consumer (e.g. the queue was deleted).
+      // null means the broker cancelled the consumer.
       if (!msg) {
-        this.logger.warn({ queue }, 'RabbitMQ consumer cancelled by the broker');
+        if (this.consumerChannel === channel) {
+          this.handleConnectionLost(`consumer for ${queue} cancelled by the broker`);
+        }
         return;
       }
       void this.handleDelivery(channel, queue, msg, handler);
     });
-    this.consumerTags.push(consumerTag);
-    this.logger.log({ queue }, 'RabbitMQ consumer started');
+    return consumerTag;
+  }
+
+  /**
+   * A channel can close on its own (e.g. a 404 on publish to a missing exchange) while the
+   * connection stays open. Treat that like a lost connection: rebuild everything.
+   * @param channel The channel to watch.
+   * @param connection Its connection; events from a connection that is no longer current
+   *   are ignored.
+   * @param name For logs.
+   */
+  private watchChannel(channel: amqp.Channel, connection: amqp.ChannelModel, name: string): void {
+    channel.on('error', (err: Error) =>
+      this.logger.warn({ err, channel: name }, 'RabbitMQ channel error'),
+    );
+    channel.on('close', () => {
+      if (this.connection === connection) {
+        this.handleConnectionLost(`${name} closed`);
+      }
+    });
+  }
+
+  /**
+   * Drops the current connection and schedules a reconnect. Runs once per lost connection:
+   * it clears this.connection first, so the other close events that follow (the
+   * connection's channels close with it) no longer match and are ignored.
+   * @param reason What happened, for logs and getBrokenReason().
+   */
+  private handleConnectionLost(reason: string): void {
+    const lost = this.connection;
+    if (!lost || this.shuttingDown) {
+      return;
+    }
+    this.connection = this.channel = this.consumerChannel = undefined;
+    this.consumerTags = [];
+    this.lostReason = reason;
+    this.logger.warn({ reason }, 'RabbitMQ connection lost; reconnecting');
+    // If only a channel closed, the connection is still open: close it so nothing leaks.
+    void lost.close().catch(() => undefined);
+    this.scheduleReconnect();
+  }
+
+  /**
+   * Waits a backoff delay, then tries to reconnect; gives up after MAX_RECONNECT_ATTEMPTS.
+   */
+  private scheduleReconnect(): void {
+    if (this.shuttingDown) {
+      return;
+    }
+    if (this.reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
+      this.gaveUp = true;
+      this.logger.error(
+        { attempts: this.reconnectAttempts, reason: this.lostReason },
+        'RabbitMQ reconnect gave up; liveness now fails so the pod is restarted',
+      );
+      return;
+    }
+    const delayMs = reconnectDelayMs(this.reconnectAttempts);
+    this.reconnectAttempts += 1;
+    this.reconnectTimer = setTimeout(() => void this.reconnect(), delayMs);
+    // Don't keep the process alive just for this timer.
+    this.reconnectTimer.unref();
+  }
+
+  /**
+   * One reconnect attempt. On success resets the attempt counter; on failure schedules the
+   * next attempt. Never throws.
+   */
+  private async reconnect(): Promise<void> {
+    if (this.shuttingDown) {
+      return;
+    }
+    try {
+      await this.connect();
+    } catch (err) {
+      this.logger.warn({ err, attempt: this.reconnectAttempts }, 'RabbitMQ reconnect failed');
+      this.scheduleReconnect();
+      return;
+    }
+    // Shutdown started while connect() was in flight: close what it just opened.
+    if (this.shuttingDown) {
+      const connection = this.connection;
+      this.connection = this.channel = this.consumerChannel = undefined;
+      await connection?.close().catch(() => undefined);
+      return;
+    }
+    this.logger.log(
+      { attempts: this.reconnectAttempts, reason: this.lostReason },
+      'RabbitMQ reconnected',
+    );
+    this.reconnectAttempts = 0;
   }
 
   /**
@@ -275,7 +443,6 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
         headers: msg.properties.headers ?? {},
         redelivered: msg.fields.redelivered,
       });
-      channel.ack(msg);
     } catch (err) {
       // requeue=false: requeueing a message that always fails would loop forever.
       this.logger.error(
@@ -288,6 +455,17 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
         // The channel may already be closed (shutdown); the broker then requeues the message.
         this.logger.error({ err: nackErr, queue }, 'could not nack message');
       }
+      return;
+    }
+    try {
+      channel.ack(msg);
+    } catch (err) {
+      // The channel closed while the handler ran (connection lost or shutdown). The broker
+      // redelivers the message on the next channel; idempotent handlers make that safe.
+      this.logger.warn(
+        { err, queue, message_id: messageId },
+        'could not ack message; the broker will redeliver it',
+      );
     }
   }
 
@@ -306,4 +484,13 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
     const vhost = encodeURIComponent(this.config.getOrThrow<string>('RABBITMQ_VHOST'));
     return `amqp://${user}:${password}@${host}:${port}/${vhost}`;
   }
+}
+
+/**
+ * Delay before reconnect attempt `attempt` (0-based); see fullJitterDelayMs.
+ * @param attempt 0 for the first retry.
+ * @returns Delay in milliseconds.
+ */
+export function reconnectDelayMs(attempt: number): number {
+  return fullJitterDelayMs(attempt, RECONNECT_BASE_DELAY_MS, RECONNECT_MAX_DELAY_MS);
 }

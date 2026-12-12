@@ -1,5 +1,6 @@
 import { type DynamicModule, Module } from '@nestjs/common';
-import { RABBITMQ_OPTIONS, type RabbitmqModuleOptions, RabbitmqService } from './rabbitmq.service';
+import type { RabbitmqModuleOptions } from './rabbitmq.interfaces';
+import { RABBITMQ_OPTIONS, RabbitmqService } from './rabbitmq.service';
 
 /**
  * Register once in the AppModule: `RabbitmqModule.forRoot({ exchanges: [...], queues: [...] })`.

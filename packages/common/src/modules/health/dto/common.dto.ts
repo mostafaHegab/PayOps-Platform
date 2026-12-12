@@ -1,6 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 
-/** Shared by /healthz and /readyz. */
+/** Body of /healthz (liveness). */
 export class HealthStatusDto {
   @ApiProperty({ enum: ['ok'], example: 'ok' })
   status!: 'ok';

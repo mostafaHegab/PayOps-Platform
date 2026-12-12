@@ -1,11 +1,11 @@
 export * from './rabbitmq.module';
-export {
-  RabbitmqService,
-  type RabbitmqExchange,
-  type PublishOptions,
-  type RabbitmqModuleOptions,
-  type RabbitmqQueue,
-  type RabbitmqQueueBinding,
-  type ConsumedMessage,
-  type MessageHandler,
-} from './rabbitmq.service';
+export { RabbitmqService } from './rabbitmq.service';
+export type {
+  ConsumedMessage,
+  MessageHandler,
+  PublishOptions,
+  RabbitmqExchange,
+  RabbitmqModuleOptions,
+  RabbitmqQueue,
+  RabbitmqQueueBinding,
+} from './rabbitmq.interfaces';
