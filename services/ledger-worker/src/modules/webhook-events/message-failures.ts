@@ -10,6 +10,21 @@ export const RETRY_MAX_DELAY_MS = 60_000;
 /** Header counting the failed deliveries so far (absent on the first delivery). */
 export const RETRY_ATTEMPT_HEADER = 'x-retry-attempt';
 
+/**
+ * A unique id given to a message when it's sent to the DLQ. DeadLettersConsumer uses it as the
+ * failed_messages primary key, so a DLQ message delivered twice is stored once.
+ */
+export const DEAD_LETTER_ID_HEADER = 'x-dead-letter-id';
+
+/** Why a message was dead-lettered by this service: not-retryable or retries-exhausted. */
+export const DEAD_LETTER_REASON_HEADER = 'x-dead-letter-reason';
+
+/** The error that sent it to the retry queue or DLQ: name and message, without values. */
+export const LAST_ERROR_HEADER = 'x-last-error';
+
+/** The failed_messages id a message was requeued from (POST /dead-letters/:id/requeue). */
+export const REQUEUED_FROM_HEADER = 'x-requeued-from';
+
 /** A message that can never be processed as it is (bad shape, inconsistent ids): no retry. */
 export class InvalidMessageError extends Error {
   override readonly name = 'InvalidMessageError';

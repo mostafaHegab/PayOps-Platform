@@ -1,5 +1,5 @@
 import { Logger } from '@nestjs/common';
-import type { ConsumedMessage, RabbitmqService } from '@payops/common';
+import type { ConsumedMessage, PublishOptions, RabbitmqService } from '@payops/common';
 import { QueryFailedError } from 'typeorm';
 import { RecordOutcome } from '../../ledger/enums';
 import type { LedgerService } from '../../ledger/ledger.service';
@@ -150,6 +150,24 @@ describe('WebhookEventsConsumer', () => {
       expect(body).toEqual(message.body);
       expect(options.headers['x-dead-letter-reason']).toBe('not-retryable');
       expect(options.headers[RETRY_ATTEMPT_HEADER]).toBe(1);
+    });
+
+    it('keeps x-requeued-from, so a requeued message that fails again can be traced', async () => {
+      await consumer.handle(
+        delivery({ headers: { 'x-requeued-from': 'f-1' } }, { amountMinor: -1 }),
+      );
+      expect(published().options.headers['x-requeued-from']).toBe('f-1');
+    });
+
+    it('gives each dead letter a unique id, so the DLQ consumer stores it once', async () => {
+      await consumer.handle(delivery({}, { amountMinor: -1 }));
+      await consumer.handle(delivery({}, { amountMinor: -1 }));
+      const ids = (publish.mock.calls as [string, string, unknown, PublishOptions][]).map(
+        ([, , , options]) => options.headers?.['x-dead-letter-id'],
+      );
+      expect(ids).toHaveLength(2);
+      for (const id of ids) expect(id).toMatch(/^[0-9a-f-]{36}$/);
+      expect(ids[0]).not.toBe(ids[1]);
     });
 
     it('names the invalid fields but never their values', async () => {

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common';
 import {
   type ConsumedMessage,
@@ -10,8 +11,12 @@ import { validate } from 'class-validator';
 import { LedgerService, type MoneyMovingEvent } from '../ledger/ledger.service';
 import { WebhookEventMessageDto } from './dto';
 import {
+  DEAD_LETTER_ID_HEADER,
+  DEAD_LETTER_REASON_HEADER,
   InvalidMessageError,
+  LAST_ERROR_HEADER,
   MAX_DELIVERY_ATTEMPTS,
+  REQUEUED_FROM_HEADER,
   RETRY_ATTEMPT_HEADER,
   describeError,
   failedAttempts,
@@ -163,10 +168,16 @@ export class WebhookEventsConsumer implements OnApplicationBootstrap {
     const retryable = isRetryable(err);
     const headers: Record<string, string | number> = {
       [RETRY_ATTEMPT_HEADER]: failed,
-      'x-last-error': error,
+      [LAST_ERROR_HEADER]: error,
     };
     if (log.correlation_id !== undefined) {
       headers['x-correlation-id'] = log.correlation_id;
+    }
+    // Set by a requeue from the dead-letters API; kept so a dead letter that fails again can
+    // be traced to the one it was requeued from.
+    const requeuedFrom = message.headers[REQUEUED_FROM_HEADER];
+    if (typeof requeuedFrom === 'string') {
+      headers[REQUEUED_FROM_HEADER] = requeuedFrom;
     }
 
     if (retryable && failed < MAX_DELIVERY_ATTEMPTS) {
@@ -183,13 +194,14 @@ export class WebhookEventsConsumer implements OnApplicationBootstrap {
       return;
     }
 
-    headers['x-dead-letter-reason'] = retryable ? 'retries-exhausted' : 'not-retryable';
+    headers[DEAD_LETTER_REASON_HEADER] = retryable ? 'retries-exhausted' : 'not-retryable';
+    headers[DEAD_LETTER_ID_HEADER] = randomUUID();
     await this.rabbitmq.publish('', LEDGER_WEBHOOK_EVENTS_DLQ.name, message.body, {
       messageId: message.messageId,
       headers,
     });
     this.logger.error(
-      { ...log, err: error, reason: headers['x-dead-letter-reason'] },
+      { ...log, err: error, reason: headers[DEAD_LETTER_REASON_HEADER] },
       'webhook event dead-lettered',
     );
   }

@@ -28,7 +28,7 @@ import { AppModule } from '../src/app.module';
 import { LedgerTransactionEntity } from '../src/modules/ledger/entities';
 import { RecordOutcome } from '../src/modules/ledger/enums';
 import { LedgerService, type MoneyMovingEvent } from '../src/modules/ledger/ledger.service';
-import { RETRY_ATTEMPT_HEADER } from '../src/modules/webhook-events/message-failures';
+import { InvalidMessageError } from '../src/modules/webhook-events/message-failures';
 import { LEDGER_WEBHOOK_EVENTS_DLQ } from '../src/modules/webhook-events/webhook-events.queue';
 
 jest.setTimeout(30_000);
@@ -387,24 +387,35 @@ describe('ledger-worker (integration)', () => {
     const send = (event: MoneyMovingEvent) =>
       publishEvent(event, idOf(event), webhookRoutingKey(event.provider, event.operation));
 
-    /** Takes this run's message with `messageId` off the DLQ; requeues anything else. */
-    const takeFromDlq = (messageId: string) =>
-      eventually(async () => {
-        const others: amqp.GetMessage[] = [];
-        try {
-          for (;;) {
-            const msg = await channel.get(LEDGER_WEBHOOK_EVENTS_DLQ.name);
-            if (msg === false) return undefined;
-            if (msg.properties.messageId === messageId) {
-              channel.ack(msg);
-              return msg;
-            }
-            others.push(msg);
-          }
-        } finally {
-          for (const other of others) channel.nack(other, false, true);
-        }
+    interface DeadLetter {
+      id: string;
+      messageId: string | null;
+      reason: string;
+      lastError: string | null;
+      attempts: number | null;
+      status: string;
+      body: string;
+      headers: Record<string, unknown>;
+    }
+
+    /** The dead letters stored for `messageId`, via the ops API (newest first). */
+    const deadLettersFor = async (messageId: string) => {
+      const res = await fetch(`${baseUrl}/dead-letters?messageId=${encodeURIComponent(messageId)}`);
+      return ((await res.json()) as { items: DeadLetter[] }).items;
+    };
+
+    /** Waits until at least `count` dead letters exist for `messageId`; returns the newest, in detail. */
+    const deadLetterFor = async (messageId: string, count = 1) => {
+      const [newest] = await eventually(async () => {
+        const items = await deadLettersFor(messageId);
+        return items.length >= count ? items : undefined;
       });
+      const res = await fetch(`${baseUrl}/dead-letters/${newest!.id}`);
+      return (await res.json()) as DeadLetter;
+    };
+
+    const requeue = (id: string) =>
+      fetch(`${baseUrl}/dead-letters/${id}/requeue`, { method: 'POST' });
 
     it('records a published event', async () => {
       const event = newEvent();
@@ -435,18 +446,18 @@ describe('ledger-worker (integration)', () => {
       expect(await transactionsFor(event)).toHaveLength(1);
     });
 
-    it('dead-letters an invalid message with the reason', async () => {
+    it('stores an invalid message as a dead letter with the reason', async () => {
       const messageId = `${PROVIDER}:evt_invalid_${randomUUID()}`;
       await publishEvent({ provider: PROVIDER, amountMinor: 'lots' }, messageId, 'webhook.x.y');
 
-      const msg = await takeFromDlq(messageId);
-      const headers = msg.properties.headers ?? {};
-      expect(headers['x-dead-letter-reason']).toBe('not-retryable');
-      expect(headers[RETRY_ATTEMPT_HEADER]).toBe(1);
-      expect(String(headers['x-last-error'])).toContain('InvalidMessageError');
+      const letter = await deadLetterFor(messageId);
+      expect(letter).toMatchObject({ reason: 'not-retryable', attempts: 1, status: 'pending' });
+      expect(letter.lastError).toContain('InvalidMessageError');
+      expect(JSON.parse(letter.body)).toEqual({ provider: PROVIDER, amountMinor: 'lots' });
+      expect(letter.headers['x-dead-letter-id']).toBe(letter.id);
     });
 
-    it('dead-letters a message that is not JSON (nacked, then dead-lettered by the queue)', async () => {
+    it('stores a message that is not JSON (nacked, dead-lettered by RabbitMQ), and refuses to requeue it', async () => {
       const messageId = `${PROVIDER}:evt_notjson_${randomUUID()}`;
       channel.publish(WEBHOOK_EVENTS_EXCHANGE.name, 'webhook.x.y', Buffer.from('{not json'), {
         persistent: true,
@@ -454,8 +465,78 @@ describe('ledger-worker (integration)', () => {
       });
       await channel.waitForConfirms();
 
-      const msg = await takeFromDlq(messageId);
-      expect(msg.content.toString()).toBe('{not json');
+      const letter = await deadLetterFor(messageId);
+      expect(letter).toMatchObject({ reason: 'rejected', body: '{not json', attempts: null });
+
+      expect((await requeue(letter.id)).status).toBe(422);
+      expect((await deadLetterFor(messageId)).status).toBe('pending');
+    });
+
+    it('stores a DLQ message delivered twice once', async () => {
+      const messageId = `${PROVIDER}:evt_twice_${randomUUID()}`;
+      const headers = { 'x-dead-letter-id': randomUUID(), 'x-dead-letter-reason': 'not-retryable' };
+      for (let i = 0; i < 2; i++) {
+        channel.sendToQueue(LEDGER_WEBHOOK_EVENTS_DLQ.name, Buffer.from('{}'), {
+          messageId,
+          headers,
+        });
+      }
+      await channel.waitForConfirms();
+
+      await deadLetterFor(messageId);
+      await new Promise((r) => setTimeout(r, 500));
+      expect(await deadLettersFor(messageId)).toHaveLength(1);
+    });
+
+    it('requeues a dead letter once the cause is fixed, and it is recorded', async () => {
+      const event = newEvent();
+      // Fail this event (not-retryable, straight to the DLQ) until the "fix" below.
+      const ledger = app.get(LedgerService);
+      const original = ledger.recordWebhookEvent.bind(ledger);
+      let broken = true;
+      jest
+        .spyOn(ledger, 'recordWebhookEvent')
+        .mockImplementation((e, id) =>
+          broken && e.eventId === event.eventId
+            ? Promise.reject(new InvalidMessageError('simulated bug'))
+            : original(e, id),
+        );
+
+      await send(event);
+      const letter = await deadLetterFor(idOf(event));
+      expect(await transactionsFor(event)).toHaveLength(0);
+
+      broken = false;
+      const res = await requeue(letter.id);
+
+      expect(res.status).toBe(202);
+      await expect(res.json()).resolves.toMatchObject({
+        status: 'requeued',
+        queue: 'ledger-worker.webhook-events',
+      });
+      await eventually(async () => {
+        const rows = await transactionsFor(event);
+        return rows.length > 0 ? rows : undefined;
+      });
+      expect((await deadLetterFor(idOf(event))).status).toBe('requeued');
+      expect(await transactionsFor(event)).toHaveLength(1);
+    });
+
+    it('requeues a dead letter only once under concurrent requests; a new failure is a new dead letter', async () => {
+      const messageId = `${PROVIDER}:evt_requeue_${randomUUID()}`;
+      await publishEvent({ provider: PROVIDER }, messageId, 'webhook.x.y');
+      const letter = await deadLetterFor(messageId);
+
+      const statuses = (await Promise.all([requeue(letter.id), requeue(letter.id)]))
+        .map((r) => r.status)
+        .sort();
+
+      expect(statuses).toEqual([202, 409]);
+      // Still invalid, so it fails again and comes back as a second dead letter.
+      const again = await deadLetterFor(messageId, 2);
+      expect(again.id).not.toBe(letter.id);
+      expect(again.status).toBe('pending');
+      expect(again.headers['x-requeued-from']).toBe(letter.id);
     });
 
     it('keeps the broker connection healthy after the failures above', () => {

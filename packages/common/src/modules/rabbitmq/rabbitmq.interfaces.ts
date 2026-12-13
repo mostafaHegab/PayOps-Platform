@@ -41,13 +41,26 @@ export interface RabbitmqModuleOptions {
 
 /** A delivered message, parsed. */
 export interface ConsumedMessage {
-  /** JSON-parsed body. Not validated: the handler must check its shape. */
+  /**
+   * JSON-parsed body, not validated: the handler must check its shape. With
+   * `{ raw: true }` (ConsumeOptions), the body as a UTF-8 string instead, JSON or not.
+   */
   body: unknown;
   routingKey: string;
   messageId: string | undefined;
   headers: Record<string, unknown>;
   /** True when the broker delivered this message before (e.g. a consumer died before acking). */
   redelivered: boolean;
+}
+
+/** Options of RabbitmqService.consume(). */
+export interface ConsumeOptions {
+  /**
+   * Hand the handler the body as a UTF-8 string instead of parsing it as JSON. For consumers
+   * that must keep every message, JSON or not (e.g. a DLQ consumer): by default a body that
+   * isn't JSON is nacked before the handler sees it.
+   */
+  raw?: boolean;
 }
 
 /** Handles one message. Resolve to ack it; reject to nack it (see RabbitmqService.consume). */
@@ -73,4 +86,5 @@ export interface PublishOptions {
 export interface ConsumerRegistration {
   queue: string;
   handler: MessageHandler;
+  options: ConsumeOptions;
 }

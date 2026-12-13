@@ -11,10 +11,12 @@ import {
   provideTimeoutInterceptor,
 } from '@payops/common';
 import { validateEnv } from './config/env.validation';
+import { DeadLettersModule } from './modules/dead-letters/dead-letters.module';
 import { LedgerModule } from './modules/ledger/ledger.module';
 import { WebhookEventsModule } from './modules/webhook-events/webhook-events.module';
 import {
   LEDGER_WEBHOOK_EVENTS_DLQ,
+  LEDGER_WEBHOOK_EVENTS_DLQ_HOLD,
   LEDGER_WEBHOOK_EVENTS_QUEUE,
   LEDGER_WEBHOOK_EVENTS_RETRY_QUEUE,
 } from './modules/webhook-events/webhook-events.queue';
@@ -27,10 +29,11 @@ import {
     DatabaseModule.forRoot(),
     // Asserts the exchange webhook-api publishes to (idempotent; same settings on both sides)
     // so the binding works whichever service starts first, then this service's queues: the
-    // main queue, its retry queue and its DLQ.
+    // main queue, its retry queue, its DLQ and the DLQ's hold queue.
     RabbitmqModule.forRoot({
       exchanges: [WEBHOOK_EVENTS_EXCHANGE],
       queues: [
+        LEDGER_WEBHOOK_EVENTS_DLQ_HOLD,
         LEDGER_WEBHOOK_EVENTS_DLQ,
         LEDGER_WEBHOOK_EVENTS_QUEUE,
         LEDGER_WEBHOOK_EVENTS_RETRY_QUEUE,
@@ -40,6 +43,7 @@ import {
     MetricsModule,
     LedgerModule,
     WebhookEventsModule,
+    DeadLettersModule,
   ],
   providers: [
     // Validates every DTO; whitelist drops unknown properties, transform builds DTO instances

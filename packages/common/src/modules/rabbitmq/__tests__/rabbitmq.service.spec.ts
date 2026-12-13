@@ -9,6 +9,7 @@ import {
   RabbitmqService,
   reconnectDelayMs,
 } from '../rabbitmq.service';
+import type { ConsumedMessage } from '../rabbitmq.interfaces';
 
 /** In-memory stand-in for an amqplib channel: records calls, lets tests deliver messages. */
 class FakeChannel extends EventEmitter {
@@ -367,6 +368,37 @@ describe('RabbitmqService reconnect', () => {
       expect.objectContaining({ message_id: 'acme:evt_1' }),
       'could not ack message; the broker will redeliver it',
     );
+  });
+  it('nacks a body that is not JSON without calling the handler', async () => {
+    const service = await start();
+    const handler = jest.fn(() => Promise.resolve());
+    await service.consume('ledger.events', handler);
+    const consumerChannel = conn(0).channel(1);
+    const notJson = { ...message(null), content: Buffer.from('{not json') } as amqp.ConsumeMessage;
+
+    consumerChannel.onMessage.get('ledger.events')?.(notJson);
+    await jest.advanceTimersByTimeAsync(0);
+
+    expect(handler).not.toHaveBeenCalled();
+    expect(consumerChannel.nack).toHaveBeenCalledWith(notJson, false, false);
+  });
+
+  it('passes the body as a string with raw: true, JSON or not, and keeps it after a reconnect', async () => {
+    const service = await start();
+    const handler = jest.fn<Promise<void>, [ConsumedMessage]>(() => Promise.resolve());
+    await service.consume('ledger.events', handler, { raw: true });
+    const notJson = { ...message(null), content: Buffer.from('{not json') } as amqp.ConsumeMessage;
+
+    conn(0).channel(1).onMessage.get('ledger.events')?.(notJson);
+    await jest.advanceTimersByTimeAsync(0);
+    conn(0).drop();
+    await jest.advanceTimersByTimeAsync(0);
+    conn(1).channel(1).onMessage.get('ledger.events')?.(message({ ok: true }));
+    await jest.advanceTimersByTimeAsync(0);
+
+    expect(handler.mock.calls.map(([m]) => m.body)).toEqual(['{not json', '{"ok":true}']);
+    expect(conn(0).channel(1).ack).toHaveBeenCalledTimes(1);
+    expect(conn(1).channel(1).ack).toHaveBeenCalledTimes(1);
   });
 });
 

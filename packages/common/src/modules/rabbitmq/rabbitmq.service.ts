@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import amqp from 'amqplib';
 import { fullJitterDelayMs } from '../../utils';
 import type {
+  ConsumeOptions,
   ConsumerRegistration,
   MessageHandler,
   PublishOptions,
@@ -202,14 +203,19 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
    * Call it after module init (e.g. in onApplicationBootstrap), when the connection is open.
    * @param queue Queue name.
    * @param handler Called for each message; resolve to ack, reject to nack.
+   * @param options `raw: true` passes the body as a string, unparsed (see ConsumeOptions).
    * @throws Error if the connection isn't open.
    */
-  async consume(queue: string, handler: MessageHandler): Promise<void> {
+  async consume(
+    queue: string,
+    handler: MessageHandler,
+    options: ConsumeOptions = {},
+  ): Promise<void> {
     const connection = this.connection;
     if (!connection) {
       throw new Error('RabbitMQ connection is not open');
     }
-    const registration = { queue, handler };
+    const registration: ConsumerRegistration = { queue, handler, options };
     this.consumerChannel ??= await this.openConsumerChannel(connection);
     this.consumerTags.push(await this.subscribe(this.consumerChannel, registration));
     this.consumers.push(registration);
@@ -318,7 +324,7 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
    */
   private async subscribe(
     channel: amqp.Channel,
-    { queue, handler }: ConsumerRegistration,
+    { queue, handler, options }: ConsumerRegistration,
   ): Promise<string> {
     const { consumerTag } = await channel.consume(queue, (msg) => {
       // null means the broker cancelled the consumer.
@@ -328,7 +334,7 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
         }
         return;
       }
-      void this.handleDelivery(channel, queue, msg, handler);
+      void this.handleDelivery(channel, queue, msg, handler, options);
     });
     return consumerTag;
   }
@@ -430,18 +436,21 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
    * @param queue Queue name, for logs.
    * @param msg The raw delivery.
    * @param handler The consumer's handler.
+   * @param options The consumer's options (raw: don't parse the body).
    */
   private async handleDelivery(
     channel: amqp.Channel,
     queue: string,
     msg: amqp.ConsumeMessage,
     handler: MessageHandler,
+    options: ConsumeOptions,
   ): Promise<void> {
     // amqplib types messageId as `any`; narrow it.
     const messageId =
       typeof msg.properties.messageId === 'string' ? msg.properties.messageId : undefined;
     try {
-      const body: unknown = JSON.parse(msg.content.toString('utf8'));
+      const text = msg.content.toString('utf8');
+      const body: unknown = options.raw ? text : JSON.parse(text);
       await handler({
         body,
         routingKey: msg.fields.routingKey,
@@ -453,7 +462,7 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
       // requeue=false: requeueing a message that always fails would loop forever.
       this.logger.error(
         { err, queue, message_id: messageId, routing_key: msg.fields.routingKey },
-        'message handling failed; discarding (no retry/DLQ yet)',
+        'message handling failed; nacked (dead-lettered if the queue has a DLX, else discarded)',
       );
       try {
         channel.nack(msg, false, false);

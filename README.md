@@ -14,7 +14,7 @@ It is a learning project, built in phases over a 32-week roadmap. All data is sy
 | Component                    | Path                      | Status                                                                                            |
 | ---------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------- |
 | Webhook API (NestJS)         | `services/webhook-api/`   | Signed ingestion, deduplicated storage, RabbitMQ publishing; ops endpoints (list, create, replay) |
-| Ledger worker (NestJS)       | `services/ledger-worker/` | Double-entry postings, retry queue, DLQ; ops endpoints (transactions, balances)                   |
+| Ledger worker (NestJS)       | `services/ledger-worker/` | Double-entry postings, retry queue, DLQ; ops endpoints (transactions, balances, dead letters)     |
 | Ops console (React)          | `apps/ops-console/`       | Planned (Phase 2)                                                                                 |
 | AI Copilot (Python, FastAPI) | `services/ai-copilot/`    | Planned (Phase 3)                                                                                 |
 | Wallet service (NestJS)      | `services/wallet/`        | Planned (Phase 4)                                                                                 |
@@ -492,13 +492,14 @@ pnpm test:integration webhook-api
 
 ## Ledger worker
 
-- **Queues:** on startup it asserts the `webhook.events` exchange and three durable queues:
+- **Queues:** on startup it asserts the `webhook.events` exchange and four durable queues:
 
-  | Queue                                | Role                                                                   |
-  | ------------------------------------ | ---------------------------------------------------------------------- |
-  | `ledger-worker.webhook-events`       | Bound to `webhook.#`; consumed. Dead-letters (nack) to the DLQ         |
-  | `ledger-worker.webhook-events.retry` | Not consumed. Each message waits its own TTL, then dead-letters back   |
-  | `ledger-worker.webhook-events.dlq`   | Not consumed. Messages that failed for good, for inspection and replay |
+  | Queue                                   | Role                                                                    |
+  | --------------------------------------- | ----------------------------------------------------------------------- |
+  | `ledger-worker.webhook-events`          | Bound to `webhook.#`; consumed. Dead-letters (nack) to the DLQ          |
+  | `ledger-worker.webhook-events.retry`    | Not consumed. Each message waits its own TTL, then dead-letters back    |
+  | `ledger-worker.webhook-events.dlq`      | Consumed: each message is moved to `failed_messages` (see Dead letters) |
+  | `ledger-worker.webhook-events.dlq.hold` | Not consumed. A dead letter that couldn't be stored waits 30 s here     |
 
   Each consuming service binds its own queue, so each gets every event; events published
   while the worker is down wait in the queue.
@@ -531,25 +532,40 @@ pnpm test:integration webhook-api
   timeout) is republished to the retry queue with a delay of exponential backoff with full
   jitter (1 s base, 60 s cap) and an `x-retry-attempt` header; after 5 attempts it goes to the
   DLQ. Invalid messages and data errors (SQLSTATE classes 22, 23, 42) go straight to the DLQ.
-  DLQ messages carry `x-dead-letter-reason` (`not-retryable` or `retries-exhausted`) and
-  `x-last-error`. A message that isn't JSON is nacked and the queue dead-letters it to the DLQ.
+  DLQ messages carry `x-dead-letter-reason` (`not-retryable` or `retries-exhausted`),
+  `x-last-error` and a unique `x-dead-letter-id`. A message that isn't JSON is nacked and the
+  queue dead-letters it to the DLQ.
   Retry delays are per message, and RabbitMQ expires only the message at the head of a
   queue, so a short delay can wait behind a longer one (at most 60 s).
 - **Changing queue arguments:** a queue's arguments are fixed when it's created; declaring
-  it with different ones fails (`PRECONDITION_FAILED`) and the worker doesn't start. Queues
-  created before the retry/DLQ setup must be deleted once (their messages are lost):
-  `docker exec payops-rabbitmq rabbitmqctl delete_queue ledger-worker.webhook-events`, or
-  `kubectl -n payops exec rabbitmq-0 -- rabbitmqctl delete_queue ledger-worker.webhook-events`.
+  it with different ones fails (`PRECONDITION_FAILED`) and the worker doesn't start. Delete
+  an outdated queue once (its messages are lost): queues created before the retry/DLQ setup
+  (`ledger-worker.webhook-events`), and a DLQ created before the hold queue
+  (`ledger-worker.webhook-events.dlq`). For example
+  `docker exec payops-rabbitmq rabbitmqctl delete_queue ledger-worker.webhook-events.dlq`, or
+  `kubectl -n payops exec rabbitmq-0 -- rabbitmqctl delete_queue ledger-worker.webhook-events.dlq`.
+
+### Dead letters
+
+RabbitMQ can't list a queue without taking messages off it, and a queue has no status or
+search, so the worker moves every DLQ message into the `failed_messages` table (body as
+text, JSON or not; headers; reason; last error; attempts) and acks it. The row's id is the
+message's `x-dead-letter-id`, so a DLQ message delivered twice is stored once. If storing
+fails (database down), the message is nacked, waits 30 s in the hold queue and comes back:
+never lost, no tight loop.
 
 ### Operations endpoints
 
 Served on the ops host (`ops.payops.local`) with **no authentication yet**, like webhook-api's.
 
-| Endpoint                                     | Returns                                                                  |
-| -------------------------------------------- | ------------------------------------------------------------------------ |
-| `GET /ledger/transactions`                   | Newest first, cursor-paginated (as `/webhook-events`)                    |
-| `GET /ledger/transactions/:id`               | One transaction with its postings (debits first) and their account types |
-| `GET /ledger/merchants/:merchantId/balances` | Each account's balance: `SUM` of its postings, computed per request      |
+| Endpoint                                     | Returns                                                                        |
+| -------------------------------------------- | ------------------------------------------------------------------------------ |
+| `GET /ledger/transactions`                   | Newest first, cursor-paginated (as `/webhook-events`)                          |
+| `GET /ledger/transactions/:id`               | One transaction with its postings (debits first) and their account types       |
+| `GET /ledger/merchants/:merchantId/balances` | Each account's balance: `SUM` of its postings, computed per request            |
+| `GET /dead-letters`                          | Dead letters, newest first, cursor-paginated, without body and headers         |
+| `GET /dead-letters/:id`                      | One dead letter with its body and headers                                      |
+| `POST /dead-letters/:id/requeue`             | Sends it back to its queue: `202`; `409` already requeued; `422` body not JSON |
 
 - **Transaction filters:** `merchantId`, `provider`, `eventId`, `providerTransactionId`,
   `operation`, `createdFrom` (inclusive), `createdTo` (exclusive); `limit` 1 to 100.
@@ -557,10 +573,17 @@ Served on the ops host (`ops.payops.local`) with **no authentication yet**, like
   owes us), `merchant_payable` normally negative (we owe the merchant). An unknown merchant
   has no accounts (`200`, empty list). A balance that a JS number can't hold exactly answers
   `500` rather than a wrong amount.
+- **Dead-letter filters:** `status` (`pending` or `requeued`) and `messageId`.
+- **Requeue:** fix the cause first. The copy keeps its message id (the inbox still
+  deduplicates it) and gets a full set of attempts. It happens once per dead letter, even
+  under concurrent requests: `UPDATE ... WHERE status = 'pending'` locks the row, so the
+  second request gets `409`; the status commits only after the broker confirms the publish.
+  If it fails again, it comes back as a new dead letter with `x-requeued-from` set to the old
+  one's id.
 
 Integration tests (Compose infrastructure, migrations applied) cover the postings, duplicate
 and concurrent deliveries, the database guards, the retry and DLQ paths, and the operations
-endpoints:
+endpoints (including concurrent requeues):
 
 ```bash
 pnpm migration:run ledger-worker
