@@ -14,7 +14,10 @@ export function encodeCursor(id: string): string {
 }
 
 /**
- * Reverses encodeCursor.
+ * Reverses encodeCursor. Decoding never fails by itself: Node's base64url decoder skips
+ * characters outside the alphabet instead of throwing, so any string decodes to something.
+ * The UUID check is the actual validation, and it also keeps arbitrary client input out of
+ * the keyset query.
  *
  * @param cursor Value of the `cursor` query parameter.
  * @returns The row id it points at.
