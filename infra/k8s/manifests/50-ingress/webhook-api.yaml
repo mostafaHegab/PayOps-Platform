@@ -11,8 +11,8 @@
 #   use, but a real cluster should use its cloud's controller or the Gateway API.
 #
 # No `type: LoadBalancer` on the webhook-api Service: that is one L4 load balancer (and one
-# bill) per Service, with no path rules or TLS. ledger-worker has no Ingress; nothing outside
-# the cluster calls it.
+# bill) per Service, with no path rules or TLS. Operations endpoints (both services) are on a
+# separate host, ops.payops.local (ops.yaml); this host serves providers only.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:

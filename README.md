@@ -249,7 +249,7 @@ infra/k8s/
     20-config/      <app>.yaml (ConfigMaps)
     30-apps/        <app>.yaml (Deployment + Service)
     40-autoscaling/ <app>.yaml (HorizontalPodAutoscaler)
-    50-ingress/     webhook-api.yaml
+    50-ingress/     webhook-api.yaml (providers), ops.yaml (operations staff)
   jobs/             <app>-migrate.yaml (migration Jobs, run by pnpm k8s:deploy)
 ```
 
@@ -306,15 +306,21 @@ pnpm k8s:deploy --context minikube --restart
 # 5. Reach the API directly (all routes, bypasses the ingress)
 kubectl -n payops port-forward svc/webhook-api 3000:3000  # then POST /webhooks/:provider
 
-# 6. Or through the ingress, as providers would (only /webhooks/* is exposed).
-#    Any order works: the controller picks up the Ingress and the certificate when they appear.
+# 6. Or through the ingress: providers on webhooks.payops.local (only /webhooks/*), operations
+#    staff on ops.payops.local (/webhook-events, /ledger, /dead-letters; no authentication yet).
+#    Any order works: the controller picks up the Ingresses and certificates when they appear.
 minikube addons enable ingress
 & "C:\Program Files\Git\usr\bin\openssl.exe" req -x509 -newkey rsa:2048 -nodes -days 365 `
   -keyout $env:TEMP\tls.key -out $env:TEMP\tls.crt `
   -subj "/CN=webhooks.payops.local" -addext "subjectAltName=DNS:webhooks.payops.local"
 kubectl -n payops create secret tls webhook-api-tls --cert=$env:TEMP\tls.crt --key=$env:TEMP\tls.key
+& "C:\Program Files\Git\usr\bin\openssl.exe" req -x509 -newkey rsa:2048 -nodes -days 365 `
+  -keyout $env:TEMP\ops.key -out $env:TEMP\ops.crt `
+  -subj "/CN=ops.payops.local" -addext "subjectAltName=DNS:ops.payops.local"
+kubectl -n payops create secret tls ops-tls --cert=$env:TEMP\ops.crt --key=$env:TEMP\ops.key
 minikube tunnel                                           # in a second terminal, as administrator
 curl.exe -k --resolve webhooks.payops.local:443:127.0.0.1 https://webhooks.payops.local/webhooks/acme ...
+curl.exe -k --resolve ops.payops.local:443:127.0.0.1 "https://ops.payops.local/dead-letters?status=pending"
 ```
 
 - **Check the context first.** `kubectl config current-context` must be `minikube`; add
@@ -325,9 +331,15 @@ curl.exe -k --resolve webhooks.payops.local:443:127.0.0.1 https://webhooks.payop
   them). The apps' ConfigMaps use these names fully qualified with a trailing dot, e.g.
   `postgres.payops.svc.cluster.local.`: the dot makes the name absolute, so the resolver
   skips the search domains it would otherwise try first (pods use `ndots:5`).
-- **Ingress** (`50-ingress/webhook-api.yaml`) is the only way in from outside: host
-  `webhooks.payops.local`, HTTPS, path prefix `/webhooks` to the webhook-api Service.
-  `/healthz`, `/readyz` and `/metrics` aren't routed, and ledger-worker isn't exposed. An
+- **Ingress** is the only way in from outside, over HTTPS, on two hosts.
+  `50-ingress/webhook-api.yaml`: `webhooks.payops.local`, path prefix `/webhooks` to
+  webhook-api, for providers. `50-ingress/ops.yaml`: `ops.payops.local`, `/webhook-events` to
+  webhook-api and `/ledger` and `/dead-letters` to ledger-worker, for operations staff. **The
+  ops host has no authentication yet** (a deliberate, temporary choice): anyone who can reach
+  it can read merchant data, create and replay events and requeue dead letters, so don't
+  expose it beyond a local cluster until it has. A separate host so it can get its own
+  protection without touching provider traffic. `/healthz`, `/readyz` and `/metrics` aren't
+  routed on either host. An
   Ingress needs a controller: on minikube the `ingress` addon (ingress-nginx, retired upstream,
   local use only) plus `minikube tunnel`; on GKE set `ingressClassName: gce`, which creates a
   Google Application Load Balancer and health-checks pods on their readiness path. With curl,
