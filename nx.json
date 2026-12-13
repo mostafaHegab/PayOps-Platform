@@ -23,7 +23,7 @@
       "cache": true
     },
     "lint": {
-      "inputs": ["default", "{workspaceRoot}/eslint.config.mjs"],
+      "inputs": ["default", "^production", "{workspaceRoot}/eslint.config.mjs"],
       "cache": true,
       "dependsOn": ["^build"]
     },
