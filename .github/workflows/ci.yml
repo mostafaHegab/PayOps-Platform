@@ -1,0 +1,65 @@
+# CI: lint, type-check and unit-test every project on each pull request.
+#
+# The same three checks as the pre-push hook (scripts/pre-push.mjs), but on a clean machine
+# and for every project, so nothing depends on a developer's local state or hook. Integration
+# tests (Postgres, RabbitMQ) and image builds are planned as separate workflows.
+name: CI
+
+on:
+  # Every pull request, whatever its target branch: opened, new commits pushed, reopened.
+  pull_request:
+
+# Read-only token: these jobs only read the code. Anything that needs more (comments,
+# packages) asks for it per job.
+permissions:
+  contents: read
+
+# One run per pull request: a new push cancels the run for the previous commit, whose
+# result nobody needs any more.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  # Skip husky's git-hook setup during install (the `prepare` script): no one pushes from CI.
+  HUSKY: '0'
+
+jobs:
+  check:
+    # One job per check, run in parallel; each shows up as its own status on the pull
+    # request ("check (lint)", ...), so a failure says which one at a glance, and each can
+    # be made required in branch protection.
+    name: check (${{ matrix.task }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      # Let the other checks finish when one fails, so one run shows every problem.
+      fail-fast: false
+      matrix:
+        task: [lint, typecheck, test]
+    steps:
+      - name: Check out the pull request
+        uses: actions/checkout@v7
+
+      # pnpm first: setup-node's pnpm cache needs the pnpm binary to find the store. No
+      # version here: it reads "packageManager" from package.json, the same pnpm as locally.
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Install Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          # Caches pnpm's package store between runs, keyed on pnpm-lock.yaml.
+          cache: pnpm
+
+      # --frozen-lockfile: fail instead of changing pnpm-lock.yaml, so CI tests exactly the
+      # dependency versions that are committed.
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # The root scripts, as on a laptop: Nx runs the target for every project, building
+      # @payops/common first (dependsOn ^build) because the services import its dist/.
+      # `pnpm lint` also lints the root scripts/. Jest sees CI=true and never writes snapshots.
+      - name: Run ${{ matrix.task }}
+        run: pnpm ${{ matrix.task }} --output-style=static

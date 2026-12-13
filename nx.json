@@ -27,6 +27,11 @@
       "cache": true,
       "dependsOn": ["^build"]
     },
+    "typecheck": {
+      "inputs": ["default", "^production"],
+      "cache": true,
+      "dependsOn": ["^build"]
+    },
     "test": {
       "inputs": ["default", "^production"],
       "cache": true,

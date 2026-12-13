@@ -88,13 +88,15 @@ pnpm start:dev                # all services in watch mode
 pnpm start                    # build, then run all services from dist
 pnpm build                    # nx run-many -t build
 pnpm lint                     # nx run-many -t lint
+pnpm typecheck                # tsc --noEmit per project (src, tests, migrations)
 pnpm test                     # unit tests (spec files live in __tests__/ folders)
 pnpm test:integration         # integration tests (needs the Compose stack)
-pnpm nx affected -t lint test # only projects changed vs dev (nx.json defaultBase)
+pnpm nx affected -t lint typecheck test # only projects changed vs dev (nx.json defaultBase)
 # git pre-push hook (Husky, scripts/pre-push.mjs): lints root scripts, then runs
-# `nx affected -t lint test` for the commits being pushed. Bypass once: git push --no-verify
+# `nx affected -t lint typecheck test` for the commits being pushed. Bypass once: git push --no-verify
+# CI (.github/workflows/ci.yml): pnpm lint / typecheck / test for every project on each pull request
 
-# start/start:dev/build/lint/test/test:integration take project names as plain args
+# start/start:dev/build/lint/typecheck/test/test:integration take project names as plain args
 # (scripts/nx-run.mjs). The @payops/ scope is optional; unknown names fail; flags pass to Nx.
 pnpm test webhook-api
 pnpm lint webhook-api ledger-worker

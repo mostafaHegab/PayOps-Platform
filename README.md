@@ -69,11 +69,15 @@ pnpm start:dev [project...]   # watch mode
 pnpm start [project...]       # build, then run from dist
 pnpm build [project...]
 pnpm lint [project...]
+pnpm typecheck [project...]   # tsc --noEmit: sources, tests and migrations
 pnpm test [project...]        # unit tests (__tests__/*.spec.ts)
-pnpm nx affected -t lint test # only projects changed vs dev
+pnpm nx affected -t lint typecheck test # only projects changed vs dev
 ```
 
-A Husky pre-push hook lints and tests the projects affected by the commits being pushed.
+A Husky pre-push hook lints, type-checks and tests the projects affected by the commits being
+pushed. CI (`.github/workflows/ci.yml`) runs the same three checks for every project on each
+pull request, as separate jobs: `check (lint)`, `check (typecheck)` and `check (test)`.
+Integration tests and image builds in CI are planned.
 
 Services load shared packages (`packages/*`) from their compiled `dist/`. Nx builds them
 before `build`, `lint` and `test`; `start:dev` builds them once at startup, so restart it after
@@ -728,7 +732,8 @@ scripts/                Monorepo tooling, seed data, load tests
 
 - Feature branches open pull requests into `dev` and are squash-merged.
 - Promotions go `dev` → `staging` → `pre-prod` → `main` with merge commits.
-- All of these branches are protected and need one approval.
+- All of these branches are protected and need one approval. Make the three CI checks
+  required in their branch protection, so a pull request can't merge while one fails.
 
 Architecture decisions live in [`docs/adr/`](docs/adr/). Project conventions for contributors
 and AI assistants are in [`CLAUDE.md`](CLAUDE.md).

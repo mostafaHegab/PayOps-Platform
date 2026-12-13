@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Git pre-push hook (called from .husky/pre-push): lint + test only the Nx projects affected
-// by the commits being pushed.
+// Git pre-push hook (called from .husky/pre-push): lint, typecheck and test only the Nx projects
+// affected by the commits being pushed.
 //
 // Git sends one line per ref on stdin: "<local ref> <local sha> <remote ref> <remote sha>".
 // The range to check is remote sha..local sha, i.e. exactly what the remote doesn't have yet.
@@ -12,7 +12,8 @@ import { createRequire } from 'node:module';
 import { ESLint } from 'eslint';
 
 const ZERO_SHA = /^0+$/;
-const TARGETS = ['lint', 'test'];
+// The same checks as CI (.github/workflows/ci.yml), so a push rarely fails there.
+const TARGETS = ['lint', 'typecheck', 'test'];
 const nxBin = createRequire(import.meta.url).resolve('nx/bin/nx.js');
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
