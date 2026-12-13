@@ -1,6 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { InjectRepository } from '@payops/common';
-import { isUUID } from 'class-validator';
+import { InjectRepository, decodeCursor, encodeCursor } from '@payops/common';
 import type { Repository } from 'typeorm';
 import {
   DEFAULT_PAGE_SIZE,
@@ -10,32 +9,6 @@ import {
   type WebhookEventSummaryDto,
 } from './dto';
 import { WebhookEventEntity } from './entities';
-
-/**
- * Turns an event id into an opaque page cursor. Opaque so clients treat it as a token, not
- * an id they build themselves, and so its contents can change later without an API change.
- *
- * @param id `id` of the last event on the page.
- * @returns base64url string, safe in a query string without escaping.
- */
-export function encodeCursor(id: string): string {
-  return Buffer.from(id, 'utf8').toString('base64url');
-}
-
-/**
- * Reverses encodeCursor.
- *
- * @param cursor Value of the `cursor` query parameter.
- * @returns The event id it points at.
- * @throws BadRequestException when the cursor doesn't decode to a UUID.
- */
-export function decodeCursor(cursor: string): string {
-  const id = Buffer.from(cursor, 'base64url').toString('utf8');
-  if (!isUUID(id)) {
-    throw new BadRequestException('Invalid cursor');
-  }
-  return id;
-}
 
 /**
  * Read side of webhook_events, for operations staff. Separate from WebhooksService so the

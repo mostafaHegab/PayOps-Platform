@@ -5,4 +5,4 @@ export * from './interceptors';
 export * from './swagger';
 export * from './modules';
 export * from './messaging';
-export { fullJitterDelayMs } from './utils';
+export { decodeCursor, encodeCursor, fullJitterDelayMs } from './utils';

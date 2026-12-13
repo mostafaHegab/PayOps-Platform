@@ -39,6 +39,7 @@ const PROVIDER = `itest${RUN}`;
 
 describe('ledger-worker (integration)', () => {
   let app: INestApplication;
+  let baseUrl: string;
   let ledger: LedgerService;
   let transactions: Repository<LedgerTransactionEntity>;
   let broker: amqp.ChannelModel;
@@ -48,7 +49,8 @@ describe('ledger-worker (integration)', () => {
     process.env['LOG_LEVEL'] = 'silent';
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = moduleRef.createNestApplication({ logger: false });
-    await app.init();
+    await app.listen(0);
+    baseUrl = await app.getUrl();
     ledger = app.get(LedgerService);
     transactions = app.get(getRepositoryToken(LedgerTransactionEntity));
 
@@ -271,6 +273,107 @@ describe('ledger-worker (integration)', () => {
     });
   });
 
+  describe('ops read endpoints', () => {
+    const getJson = async <T>(path: string) => {
+      const res = await fetch(`${baseUrl}${path}`);
+      return { status: res.status, body: (await res.json()) as T };
+    };
+
+    interface Page {
+      items: { id: string; eventId: string; operation: string }[];
+      nextCursor: string | null;
+    }
+
+    it('lists a merchant transactions newest first, page by page', async () => {
+      const merchantId = `mrc_${RUN}_list`;
+      const events = [
+        newEvent({ merchantId, amountMinor: 100 }),
+        newEvent({ merchantId, amountMinor: 200 }),
+        newEvent({ merchantId, operation: 'refund', amountMinor: 50 }),
+      ];
+      for (const event of events) await record(event);
+
+      const seen: string[] = [];
+      let cursor: string | null = null;
+      do {
+        const qs = new URLSearchParams({ merchantId, limit: '2' });
+        if (cursor) qs.set('cursor', cursor);
+        const { status, body } = await getJson<Page>(`/ledger/transactions?${qs.toString()}`);
+        expect(status).toBe(200);
+        seen.push(...body.items.map((i) => i.eventId));
+        cursor = body.nextCursor;
+      } while (cursor);
+
+      expect(seen).toEqual(events.map((e) => e.eventId).reverse());
+    });
+
+    it('filters by operation and rejects a cursor that points at nothing', async () => {
+      const merchantId = `mrc_${RUN}_filter`;
+      await record(newEvent({ merchantId }));
+      await record(newEvent({ merchantId, operation: 'chargeback', amountMinor: 10 }));
+
+      const { body } = await getJson<Page>(
+        `/ledger/transactions?merchantId=${merchantId}&operation=chargeback`,
+      );
+      expect(body.items.map((i) => i.operation)).toEqual(['chargeback']);
+
+      const cursor = Buffer.from(randomUUID()).toString('base64url');
+      const res = await getJson(`/ledger/transactions?merchantId=${merchantId}&cursor=${cursor}`);
+      expect(res.status).toBe(400);
+    });
+
+    it('returns a transaction with its postings, debit first', async () => {
+      const event = newEvent({ operation: 'refund', amountMinor: 700 });
+      const { ledgerTransactionId } = await record(event);
+
+      const { status, body } = await getJson<{
+        eventId: string;
+        postings: { accountType: string; amountMinor: number }[];
+      }>(`/ledger/transactions/${ledgerTransactionId}`);
+
+      expect(status).toBe(200);
+      expect(body.eventId).toBe(event.eventId);
+      expect(body.postings.map((p) => [p.accountType, p.amountMinor])).toEqual([
+        ['merchant_payable', 700],
+        ['provider_clearing', -700],
+      ]);
+      expect((await getJson(`/ledger/transactions/${randomUUID()}`)).status).toBe(404);
+    });
+
+    it("returns a merchant's balances, derived from the postings", async () => {
+      const merchantId = `mrc_${RUN}_balances`;
+      await record(newEvent({ merchantId, amountMinor: 10000 }));
+      await record(newEvent({ merchantId, operation: 'refund', amountMinor: 2500 }));
+
+      const { body } = await getJson<{
+        accounts: { type: string; currency: string; balanceMinor: number; postingCount: number }[];
+      }>(`/ledger/merchants/${merchantId}/balances`);
+
+      expect(body.accounts).toEqual([
+        expect.objectContaining({
+          type: 'merchant_payable',
+          currency: 'USD',
+          balanceMinor: -7500,
+          postingCount: 2,
+        }),
+        expect.objectContaining({
+          type: 'provider_clearing',
+          currency: 'USD',
+          balanceMinor: 7500,
+          postingCount: 2,
+        }),
+      ]);
+    });
+
+    it('returns no accounts for an unknown merchant', async () => {
+      const { status, body } = await getJson<{ accounts: unknown[] }>(
+        `/ledger/merchants/mrc_${RUN}_nobody/balances`,
+      );
+      expect(status).toBe(200);
+      expect(body.accounts).toEqual([]);
+    });
+  });
+
   describe('through RabbitMQ', () => {
     const publishEvent = async (body: unknown, messageId: string, routingKey: string) => {
       channel.publish(WEBHOOK_EVENTS_EXCHANGE.name, routingKey, Buffer.from(JSON.stringify(body)), {
@@ -325,7 +428,10 @@ describe('ledger-worker (integration)', () => {
         return rows.length > 0 ? rows : undefined;
       });
 
-      expect(spy).toHaveBeenCalledTimes(2);
+      // Only this event's calls: other messages (e.g. from webhook-api's integration tests,
+      // which publish to the same exchange) may be consumed meanwhile.
+      const callsForEvent = spy.mock.calls.filter(([e]) => e.eventId === event.eventId);
+      expect(callsForEvent).toHaveLength(2);
       expect(await transactionsFor(event)).toHaveLength(1);
     });
 

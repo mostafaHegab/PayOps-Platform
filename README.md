@@ -14,7 +14,7 @@ It is a learning project, built in phases over a 32-week roadmap. All data is sy
 | Component                    | Path                      | Status                                                                                            |
 | ---------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------- |
 | Webhook API (NestJS)         | `services/webhook-api/`   | Signed ingestion, deduplicated storage, RabbitMQ publishing; ops endpoints (list, create, replay) |
-| Ledger worker (NestJS)       | `services/ledger-worker/` | Records money-moving webhook events as double-entry postings; retry queue, DLQ, health, metrics   |
+| Ledger worker (NestJS)       | `services/ledger-worker/` | Double-entry postings, retry queue, DLQ; ops endpoints (transactions, balances)                   |
 | Ops console (React)          | `apps/ops-console/`       | Planned (Phase 2)                                                                                 |
 | AI Copilot (Python, FastAPI) | `services/ai-copilot/`    | Planned (Phase 3)                                                                                 |
 | Wallet service (NestJS)      | `services/wallet/`        | Planned (Phase 4)                                                                                 |
@@ -468,7 +468,7 @@ local cluster.
   last row of the previous page (keyset pagination, served by the index on those two
   columns), so events arriving meanwhile don't shift pages, and deep pages cost the same as
   the first. There's no total count or page number. A cursor that points at no event
-  answers `400`.
+  answers `400`. (The cursor helpers are shared from `@payops/common`.)
 - **Creating a missing event** (`POST /webhook-events`): for an event the provider shows in
   its dashboard but never sent. The body has the webhook's fields in camelCase plus
   `provider` (letters, digits, `_` and `-`: it becomes a routing-key segment), and no
@@ -541,8 +541,26 @@ pnpm test:integration webhook-api
   `docker exec payops-rabbitmq rabbitmqctl delete_queue ledger-worker.webhook-events`, or
   `kubectl -n payops exec rabbitmq-0 -- rabbitmqctl delete_queue ledger-worker.webhook-events`.
 
+### Operations endpoints
+
+Served on the ops host (`ops.payops.local`) with **no authentication yet**, like webhook-api's.
+
+| Endpoint                                     | Returns                                                                  |
+| -------------------------------------------- | ------------------------------------------------------------------------ |
+| `GET /ledger/transactions`                   | Newest first, cursor-paginated (as `/webhook-events`)                    |
+| `GET /ledger/transactions/:id`               | One transaction with its postings (debits first) and their account types |
+| `GET /ledger/merchants/:merchantId/balances` | Each account's balance: `SUM` of its postings, computed per request      |
+
+- **Transaction filters:** `merchantId`, `provider`, `eventId`, `providerTransactionId`,
+  `operation`, `createdFrom` (inclusive), `createdTo` (exclusive); `limit` 1 to 100.
+- **Balances** are signed minor units: `provider_clearing` is normally positive (the provider
+  owes us), `merchant_payable` normally negative (we owe the merchant). An unknown merchant
+  has no accounts (`200`, empty list). A balance that a JS number can't hold exactly answers
+  `500` rather than a wrong amount.
+
 Integration tests (Compose infrastructure, migrations applied) cover the postings, duplicate
-and concurrent deliveries, the database guards, and the retry and DLQ paths:
+and concurrent deliveries, the database guards, the retry and DLQ paths, and the operations
+endpoints:
 
 ```bash
 pnpm migration:run ledger-worker

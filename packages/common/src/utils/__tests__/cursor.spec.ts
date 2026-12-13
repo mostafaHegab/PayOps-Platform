@@ -1,7 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
-import { decodeCursor, encodeCursor } from '../webhook-events.service';
+import { decodeCursor, encodeCursor } from '../cursor';
 
-describe('webhook event cursors', () => {
+describe('page cursors', () => {
   const id = '3f0c2a8e-7b1d-4c55-9a51-0f6f1f7c2d10';
 
   it('round-trips an id', () => {

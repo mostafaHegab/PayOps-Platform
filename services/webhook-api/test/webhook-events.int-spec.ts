@@ -10,7 +10,7 @@
 import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { getRepositoryToken } from '@payops/common';
+import { encodeCursor, getRepositoryToken } from '@payops/common';
 import type { Repository } from 'typeorm';
 import { AppModule } from '../src/app.module';
 import type {
@@ -18,7 +18,6 @@ import type {
   WebhookEventDetailDto,
 } from '../src/modules/webhooks/dto';
 import { WebhookEventEntity } from '../src/modules/webhooks/entities';
-import { encodeCursor } from '../src/modules/webhooks/webhook-events.service';
 
 jest.setTimeout(30_000);
 

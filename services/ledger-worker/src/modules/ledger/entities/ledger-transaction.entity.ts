@@ -19,6 +19,8 @@ import type { MoneyMovingOperation } from '@payops/common';
 @Unique('uq_ledger_transactions_provider_event', ['provider', 'eventId'])
 // The ops console looks up everything for one payment of one merchant.
 @Index('idx_ledger_transactions_merchant_payment', ['merchantId', 'providerTransactionId'])
+// Keyset pagination of the transaction list: ORDER BY created_at DESC, id DESC.
+@Index('idx_ledger_transactions_created_at_id', ['createdAt', 'id'])
 @Check(
   'chk_ledger_transactions_operation',
   `"operation" IN ('purchase','capture','refund','chargeback')`,

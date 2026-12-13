@@ -6,9 +6,14 @@ import {
   LedgerPostingEntity,
   LedgerTransactionEntity,
 } from './entities';
+import { LedgerQueriesService } from './ledger-queries.service';
+import { LedgerController } from './ledger.controller';
 import { LedgerService } from './ledger.service';
 
-/** The double-entry ledger: accounts, transactions, postings, and the consumer inbox. */
+/**
+ * The double-entry ledger: accounts, transactions, postings, and the consumer inbox.
+ * LedgerService records events; LedgerQueriesService and LedgerController serve ops staff.
+ */
 @Module({
   imports: [
     TypeOrmModule.forFeature([
@@ -18,7 +23,8 @@ import { LedgerService } from './ledger.service';
       LedgerTransactionEntity,
     ]),
   ],
-  providers: [LedgerService],
+  controllers: [LedgerController],
+  providers: [LedgerService, LedgerQueriesService],
   exports: [LedgerService],
 })
 export class LedgerModule {}

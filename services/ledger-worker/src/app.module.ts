@@ -1,5 +1,6 @@
-import { Module } from '@nestjs/common';
+import { Module, ValidationPipe } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { APP_PIPE } from '@nestjs/core';
 import {
   DatabaseModule,
   HealthModule,
@@ -10,6 +11,7 @@ import {
   provideTimeoutInterceptor,
 } from '@payops/common';
 import { validateEnv } from './config/env.validation';
+import { LedgerModule } from './modules/ledger/ledger.module';
 import { WebhookEventsModule } from './modules/webhook-events/webhook-events.module';
 import {
   LEDGER_WEBHOOK_EVENTS_DLQ,
@@ -36,9 +38,15 @@ import {
     }),
     HealthModule,
     MetricsModule,
+    LedgerModule,
     WebhookEventsModule,
   ],
-  // Global, so every HTTP route (probes, metrics) is bounded by HANDLER_TIMEOUT_MS.
-  providers: [provideTimeoutInterceptor()],
+  providers: [
+    // Validates every DTO; whitelist drops unknown properties, transform builds DTO instances
+    // (so @Type conversions such as query-string numbers apply).
+    { provide: APP_PIPE, useValue: new ValidationPipe({ whitelist: true, transform: true }) },
+    // Global, so every HTTP route (probes, metrics) is bounded by HANDLER_TIMEOUT_MS.
+    provideTimeoutInterceptor(),
+  ],
 })
 export class AppModule {}

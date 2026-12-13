@@ -1,0 +1,42 @@
+import { Controller, Get, Param, ParseUUIDPipe, Query } from '@nestjs/common';
+import {
+  ApiGetLedgerTransactionDocs,
+  ApiGetMerchantBalancesDocs,
+  ApiLedgerControllerDocs,
+  ApiListLedgerTransactionsDocs,
+} from './docs';
+import {
+  LedgerTransactionDetailDto,
+  ListLedgerTransactionsQueryDto,
+  ListLedgerTransactionsResponseDto,
+  MerchantBalancesDto,
+  MerchantBalancesParamsDto,
+} from './dto';
+import { LedgerQueriesService } from './ledger-queries.service';
+
+// Read endpoints for operations staff, served on the ops host by the Ingress. NO
+// AUTHENTICATION YET: anyone who can reach the ops host can read every merchant's ledger.
+@ApiLedgerControllerDocs()
+@Controller('ledger')
+export class LedgerController {
+  constructor(private readonly queries: LedgerQueriesService) {}
+
+  @Get('transactions')
+  @ApiListLedgerTransactionsDocs()
+  list(@Query() query: ListLedgerTransactionsQueryDto): Promise<ListLedgerTransactionsResponseDto> {
+    return this.queries.list(query);
+  }
+
+  // ParseUUIDPipe: 400 for a malformed id instead of a Postgres uuid error surfacing as 500.
+  @Get('transactions/:id')
+  @ApiGetLedgerTransactionDocs()
+  get(@Param('id', ParseUUIDPipe) id: string): Promise<LedgerTransactionDetailDto> {
+    return this.queries.findById(id);
+  }
+
+  @Get('merchants/:merchantId/balances')
+  @ApiGetMerchantBalancesDocs()
+  balances(@Param() params: MerchantBalancesParamsDto): Promise<MerchantBalancesDto> {
+    return this.queries.merchantBalances(params.merchantId);
+  }
+}
