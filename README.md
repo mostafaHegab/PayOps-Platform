@@ -736,8 +736,14 @@ scripts/                Monorepo tooling, seed data, load tests
 
 - Feature branches open pull requests into `dev` and are squash-merged.
 - Promotions go `dev` → `staging` → `pre-prod` → `main` with merge commits.
-- All of these branches are protected and need one approval. Make the three CI checks
-  required in their branch protection, so a pull request can't merge while one fails.
+- All of these branches are protected by repository rulesets (Settings → Rules → Rulesets):
+  no deletion or force-push, changes only through a pull request with one approval, and the
+  three CI checks (`check (lint)`, `check (typecheck)`, `check (test)`) must pass, reported
+  by GitHub Actions, on a branch that is up to date with its target. A pull request can't
+  merge while a check fails or is missing.
+- Repository admins can bypass the rulesets (merge without the approval or the checks, or
+  push directly). With a single maintainer that is the only way to merge, since you can't
+  approve your own pull request; tick the bypass box only after the checks have passed.
 
 Architecture decisions live in [`docs/adr/`](docs/adr/). Project conventions for contributors
 and AI assistants are in [`CLAUDE.md`](CLAUDE.md).
