@@ -5,10 +5,13 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: redis
-  namespace: payops
+  namespace: {{ .Release.Namespace }}
   labels:
     app.kubernetes.io/name: redis
     app.kubernetes.io/part-of: payops
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+    helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version }}
 spec:
   # Exactly one: a second replica would be a second, independent cache behind the same
   # Service, so clients would see different data per connection.
@@ -25,6 +28,9 @@ spec:
       labels:
         app.kubernetes.io/name: redis
         app.kubernetes.io/part-of: payops
+        app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/managed-by: {{ .Release.Service }}
+        helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version }}
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false # see postgres.yaml
@@ -38,7 +44,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: redis
-          image: redis:8-alpine
+          image: {{ .Values.redis.image }}
           ports:
             - name: redis
               containerPort: 6379
@@ -60,8 +66,7 @@ spec:
             periodSeconds: 20
             timeoutSeconds: 3
           resources:
-            requests: { cpu: 50m, memory: 64Mi }
-            limits: { memory: 256Mi }
+            {{- toYaml .Values.redis.resources | nindent 12 }}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true # Redis writes only to /data
@@ -76,10 +81,13 @@ apiVersion: v1
 kind: Service
 metadata:
   name: redis-headless
-  namespace: payops
+  namespace: {{ .Release.Namespace }}
   labels:
     app.kubernetes.io/name: redis
     app.kubernetes.io/part-of: payops
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+    helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version }}
 spec:
   clusterIP: None
   selector:
@@ -93,10 +101,13 @@ apiVersion: v1
 kind: Service
 metadata:
   name: redis
-  namespace: payops
+  namespace: {{ .Release.Namespace }}
   labels:
     app.kubernetes.io/name: redis
     app.kubernetes.io/part-of: payops
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+    helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version }}
 spec:
   selector:
     app.kubernetes.io/name: redis

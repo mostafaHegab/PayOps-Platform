@@ -62,8 +62,9 @@ RUN pnpm --filter @payops/ledger-worker deploy --prod /out
 # Runs the same command as on a laptop, `pnpm migration:run ledger-worker`: the TypeORM CLI
 # with ts-node, the service's data-source.ts and migrations/. The build stage already has
 # them (dev dependencies included), so the app image stays free of dev tooling. Used by the
-# Kubernetes migration Job (infra/k8s/jobs/), never serves traffic. Settings come from
-# the environment (POSTGRES_*): the image contains no .env file, so dotenv loads nothing.
+# Kubernetes migration Job (infra/k8s/charts/payops/templates/migration-job.yaml), never
+# serves traffic. Settings come from the environment (POSTGRES_*): the image contains no .env
+# file, so dotenv loads nothing.
 # Build it from the same commit and with the same tag as the app image, so the Job applies
 # exactly the migrations that belong to the code being rolled out.
 FROM build AS migrate

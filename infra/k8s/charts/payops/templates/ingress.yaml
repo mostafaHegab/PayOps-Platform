@@ -1,0 +1,111 @@
+{{- /*
+The two ways in from outside, over HTTPS, one host each (values: ingress.webhooks/ops):
+- webhook-api: providers -> load balancer -> Ingress controller -> Service webhook-api ->
+  a ready pod. Only /webhooks.
+- ops: operations staff. /webhook-events -> webhook-api; /ledger, /dead-letters ->
+  ledger-worker. Off unless ingress.ops.enabled (no authentication yet; see values.yaml).
+
+An Ingress is only routing rules; a controller (ingress.className) turns them into a load
+balancer: gce on GKE; on minikube the `ingress` addon (ingress-nginx, retired upstream,
+local use only) plus `minikube tunnel`. Matching a host, not "any host", so requests for
+other names (or a bare IP scan) get the controller's 404. Path type Prefix: /webhooks
+matches /webhooks and /webhooks/<anything>, not /webhooksX.
+
+No `type: LoadBalancer` on the Services: that is one L4 load balancer (and one bill) per
+Service, with no path rules or TLS.
+
+TLS per host: a Secret (tlsSecretName, e.g. a self-signed certificate locally), or else a
+GKE ManagedCertificate (gkeManagedCertificates). One of them is required.
+*/}}
+{{- $ingress := .Values.ingress }}
+{{- $gce := eq $ingress.className "gce" }}
+{{- $ports := dict }}
+{{- range $name, $svc := .Values.services }}
+{{- $_ := set $ports $name $svc.port }}
+{{- end }}
+{{- $hosts := list (dict "name" "webhook-api" "values" $ingress.webhooks "key" "webhooks"
+  "paths" (list (dict "path" "/webhooks" "service" "webhook-api"))) }}
+{{- if $ingress.ops.enabled }}
+{{- $hosts = append $hosts (dict "name" "ops" "values" $ingress.ops "key" "ops"
+  "paths" (list
+    (dict "path" "/webhook-events" "service" "webhook-api")
+    (dict "path" "/ledger" "service" "ledger-worker")
+    (dict "path" "/dead-letters" "service" "ledger-worker"))) }}
+{{- end }}
+{{- range $hosts }}
+{{- $host := required (printf "ingress.%s.host is required" .key) .values.host }}
+{{- $managed := and $ingress.gkeManagedCertificates (not .values.tlsSecretName) }}
+{{- if not (or .values.tlsSecretName $managed) }}
+{{- fail (printf "ingress.%s needs tlsSecretName, or ingress.gkeManagedCertificates: true" .key) }}
+{{- end }}
+{{- if $managed }}
+---
+# A Google-managed certificate for the host. Provisioning starts once the host's DNS points
+# at the load balancer's IP and can take a while; until then HTTPS fails.
+apiVersion: networking.gke.io/v1
+kind: ManagedCertificate
+metadata:
+  name: {{ .name }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: {{ .name }}
+    app.kubernetes.io/part-of: payops
+    app.kubernetes.io/instance: {{ $.Release.Name }}
+    app.kubernetes.io/managed-by: {{ $.Release.Service }}
+    helm.sh/chart: {{ $.Chart.Name }}-{{ $.Chart.Version }}
+spec:
+  domains:
+    - {{ $host }}
+{{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ .name }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: {{ .name }}
+    app.kubernetes.io/part-of: payops
+    app.kubernetes.io/instance: {{ $.Release.Name }}
+    app.kubernetes.io/managed-by: {{ $.Release.Service }}
+    helm.sh/chart: {{ $.Chart.Name }}-{{ $.Chart.Version }}
+  {{- if or $ingress.annotations $managed $gce }}
+  annotations:
+    {{- with $ingress.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+    {{- if $gce }}
+    # GKE's controller picks Ingresses by this annotation, not by spec.ingressClassName.
+    kubernetes.io/ingress.class: gce
+    # No plain-HTTP frontend: providers send webhooks to https URLs only, and the body
+    # carries payment data.
+    kubernetes.io/ingress.allow-http: 'false'
+    {{- end }}
+    {{- if $managed }}
+    networking.gke.io/managed-certificates: {{ .name }}
+    {{- end }}
+  {{- end }}
+spec:
+  {{- if not $gce }}
+  ingressClassName: {{ $ingress.className }}
+  {{- end }}
+  {{- with .values.tlsSecretName }}
+  tls:
+    - hosts:
+        - {{ $host }}
+      secretName: {{ . }}
+  {{- end }}
+  rules:
+    - host: {{ $host }}
+      http:
+        paths:
+          {{- range .paths }}
+          - path: {{ .path }}
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ .service }}
+                port:
+                  number: {{ required (printf "services.%s is needed by the Ingress" .service) (get $ports .service) }}
+          {{- end }}
+{{- end }}

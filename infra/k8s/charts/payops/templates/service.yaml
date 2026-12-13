@@ -1,0 +1,28 @@
+{{- /*
+One ClusterIP Service per service: reachable inside the cluster only, at
+<service>.<namespace>.svc.cluster.local, a stable virtual IP that forwards to ready pods.
+From outside, traffic comes through the Ingresses (ingress.yaml); ledger-worker's Service
+also serves its /metrics to Prometheus (planned).
+*/}}
+{{- range $name, $svc := .Values.services }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: {{ $name }}
+    app.kubernetes.io/part-of: payops
+    app.kubernetes.io/instance: {{ $.Release.Name }}
+    app.kubernetes.io/managed-by: {{ $.Release.Service }}
+    helm.sh/chart: {{ $.Chart.Name }}-{{ $.Chart.Version }}
+spec:
+  # The name label only, as in the Deployment's selector.
+  selector:
+    app.kubernetes.io/name: {{ $name }}
+  ports:
+    - name: http
+      port: {{ $svc.port }}
+      targetPort: http
+{{- end }}

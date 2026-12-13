@@ -1,0 +1,14 @@
+# The PayOps applications: webhook-api and ledger-worker (Deployment, Service, autoscaler and
+# a migration Job each), and the Ingresses. One set of templates renders every service from
+# the `services` map in values.yaml.
+#
+# values.yaml holds production-shaped defaults; each environment overrides only what differs
+# (infra/k8s/environments/<env>/payops.yaml). Deploy with scripts/k8s-deploy.mjs
+# (pnpm k8s:deploy), which also installs the payops-infra chart where an environment needs it.
+apiVersion: v2
+name: payops
+description: PayOps webhook-api and ledger-worker, with migrations and Ingresses
+type: application
+# The chart's own version; bump it when the templates change. No appVersion: the image tag
+# comes from each deploy (global.image.tag), not from the chart.
+version: 0.1.0

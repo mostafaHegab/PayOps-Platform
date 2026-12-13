@@ -1,0 +1,24 @@
+# development: a shared cluster for trying changes before staging (GKE, planned). Only what
+# differs from the production defaults (charts/payops/values.yaml).
+#
+# Not set here, so required on every deploy:
+#   global.image.registry, global.image.tag      from CI, per build
+#   config.POSTGRES_HOST, REDIS_HOST, RABBITMQ_HOST   once the managed services exist (planned)
+
+global:
+  appEnv: development
+
+config:
+  LOG_LEVEL: debug
+
+services:
+  # Small and cheap: one pod is enough for development, so a rollout or a crash briefly
+  # leaves no ready pod.
+  webhook-api:
+    autoscaling: { minReplicas: 1, maxReplicas: 2 }
+  ledger-worker:
+    autoscaling: { minReplicas: 1, maxReplicas: 2 }
+
+ingress:
+  webhooks:
+    host: webhooks.dev.payops.example

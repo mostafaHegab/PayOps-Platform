@@ -2,3 +2,5 @@ pnpm-lock.yaml
 .nx/
 **/dist/
 **/coverage/
+# Helm templates are Go templates, not YAML Prettier can parse.
+infra/k8s/charts/*/templates/

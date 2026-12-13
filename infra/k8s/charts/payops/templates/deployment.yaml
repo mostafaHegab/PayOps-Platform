@@ -1,0 +1,184 @@
+{{- /*
+One Deployment per entry in .Values.services.
+- webhook-api receives provider webhooks, stores them and publishes to RabbitMQ; behind
+  the webhooks Ingress.
+- ledger-worker consumes them from RabbitMQ; its HTTP port serves the operations routes
+  (ops Ingress) and /healthz, /readyz, /metrics. Its pods are competing consumers of one
+  queue: RabbitMQ hands each message to one of them, so two events of the same
+  transaction can be handled at the same time or out of order, so handlers must stay
+  idempotent and status must never move backwards (CLAUDE.md domain rules).
+
+The env, security and label blocks are repeated in migration-job.yaml: keep them in step.
+*/}}
+{{- /* APP_ENV, checked against the values the apps accept (@payops/common AppEnv), so a
+typo fails the render instead of crash-looping every pod. */}}
+{{- $allowedEnvs := list "local" "development" "staging" "pre-production" "production" }}
+{{- if not (has .Values.global.appEnv $allowedEnvs) }}
+{{- fail (printf "global.appEnv must be one of %s, got %q" (join ", " $allowedEnvs) .Values.global.appEnv) }}
+{{- end }}
+{{- $registry := required "global.image.registry is required (e.g. --set global.image.registry=...)" .Values.global.image.registry }}
+{{- $tag := required "global.image.tag is required (e.g. --set global.image.tag=<git sha>)" .Values.global.image.tag }}
+{{- range $name, $svc := .Values.services }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: {{ $name }}
+    app.kubernetes.io/part-of: payops
+    app.kubernetes.io/instance: {{ $.Release.Name }}
+    app.kubernetes.io/managed-by: {{ $.Release.Service }}
+    helm.sh/chart: {{ $.Chart.Name }}-{{ $.Chart.Version }}
+spec:
+  # No `replicas` here: the HorizontalPodAutoscaler (hpa.yaml) owns the count. With a fixed
+  # value, every upgrade would reset it and fight the autoscaler.
+  # Which pods belong to this Deployment. Must match the template's labels and can't be
+  # changed after creation, so only the name: the chart-version and release labels above
+  # would make every upgrade fail.
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ $name }}
+  # How a Deployment works: it owns one ReplicaSet per version of the pod template. When
+  # the template changes (image, env, annotations), it creates a new ReplicaSet and shifts
+  # pods from the old one to the new one as below. Old ReplicaSets are kept, scaled to 0,
+  # so `kubectl rollout undo` can go back to them (`helm rollback` is the release-level
+  # equivalent).
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      # Zero downtime: start one extra pod first (surge), and only stop an old pod once a
+      # new one is available. Capacity never drops below the minimum during a rollout. Old
+      # and new versions run side by side meanwhile, so APIs and message formats must stay
+      # compatible across one version (expand, then contract).
+      maxSurge: 1
+      maxUnavailable: 0
+  # A new pod must stay ready this long before it counts as available. With
+  # maxUnavailable: 0, an old pod is removed only after a new one is available, so this is
+  # how long a new pod must prove itself first. Longer than the readiness probe needs to
+  # notice a problem (periodSeconds 5 x failureThreshold 2 = 10 s), so a pod that turns
+  # unhealthy right after its first successful check stops the rollout instead of
+  # replacing an old pod. Keep it above period x threshold if the probe changes.
+  minReadySeconds: 15
+  # A rollout that makes no progress for this long is marked failed; `helm upgrade --wait`
+  # then fails, and the deploy script's --rollback-on-failure returns to the previous
+  # release. Covers the startup probe's 60 s with room to spare.
+  progressDeadlineSeconds: 180
+  # Old ReplicaSets kept for `kubectl rollout undo`.
+  revisionHistoryLimit: 5
+  # The pod template: a Pod spec without a name (pods are named <service>-<hash>-<random>;
+  # the Deployment adds a pod-template-hash label per version).
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ $name }}
+        app.kubernetes.io/part-of: payops
+        app.kubernetes.io/instance: {{ $.Release.Name }}
+        app.kubernetes.io/managed-by: {{ $.Release.Service }}
+        helm.sh/chart: {{ $.Chart.Name }}-{{ $.Chart.Version }}
+      {{- with $.Values.global.restartedAt }}
+      annotations:
+        # Changes the pod template, so the Deployment rolls out (pnpm k8s:deploy --restart).
+        kubectl.kubernetes.io/restartedAt: {{ . | quote }}
+      {{- end }}
+    spec:
+      automountServiceAccountToken: false # the apps never call the Kubernetes API
+      # Required, not just tidy: Service links would set REDIS_PORT=tcp://10.x.x.x:6379 (and
+      # POSTGRES_PORT/RABBITMQ_PORT likewise) when those Services share the namespace, and
+      # env validation would reject them.
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000 # the image's `node` user
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      # Kubernetes has no depends_on. If Postgres or RabbitMQ isn't up yet, the app fails at
+      # startup and the kubelet restarts it (restartPolicy: Always, the default) with a
+      # growing back-off (CrashLoopBackOff) until the dependencies are ready.
+      #
+      # On delete, SIGTERM goes to node (PID 1, see the Dockerfile); Nest's shutdown hooks
+      # close the server and connections (ledger-worker: unacked messages are requeued by
+      # RabbitMQ when the channel closes). After this many seconds the kubelet sends SIGKILL.
+      terminationGracePeriodSeconds: 30
+      # Spread the replicas over nodes (and zones), so one failing doesn't take all of them.
+      # Prefer, don't require (ScheduleAnyway): a cluster may have a single node or zone.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ $name }}
+        {{- if $.Values.global.spreadOverZones }}
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ $name }}
+        {{- end }}
+      containers:
+        - name: {{ $name }}
+          image: {{ $registry }}/{{ $name }}:{{ $tag }}
+          imagePullPolicy: {{ $.Values.global.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ $svc.port }}
+          env:
+            - name: APP_ENV
+              value: {{ $.Values.global.appEnv | quote }}
+            - name: PORT
+              value: {{ $svc.port | quote }}
+            {{- /* The shared config merged with the service's own; the first map wins, so
+            the service's keys override. A fresh dict, so the values aren't modified. Every
+            value must be non-empty: a missing host fails the render here. */}}
+            {{- range $key, $value := merge (dict) ($svc.config | default dict) $.Values.config }}
+            {{- if or (eq (toString $value) "") (eq (toString $value) "<nil>") }}
+            {{- fail (printf "config.%s is empty: set it in the environment's values file" $key) }}
+            {{- end }}
+            - name: {{ $key }}
+              value: {{ $value | toString | quote }}
+            {{- end }}
+            # Secrets by key, so names in the Secret don't have to match the app's variables.
+            {{- range $envName, $secretKey := $svc.secretEnv }}
+            - name: {{ $envName }}
+              valueFrom:
+                secretKeyRef: { name: {{ $.Values.global.secretName }}, key: {{ $secretKey }} }
+            {{- end }}
+          {{- if $svc.preStopSleepSeconds }}
+          lifecycle:
+            # Counts against terminationGracePeriodSeconds. Native sleep action: the runtime
+            # image has no shell for an `exec: sleep`. See values.yaml.
+            preStop:
+              sleep:
+                seconds: {{ $svc.preStopSleepSeconds }}
+          {{- end }}
+          # The kubelet makes these HTTP calls itself, so the image needs no curl. Probes go
+          # through the app's HTTP server, so they're also subject to HANDLER_TIMEOUT_MS.
+          startupProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 2
+            failureThreshold: 30 # up to 60 s to boot
+          # Liveness: is the process stuck? Restarts the container. Must not depend on
+          # Postgres/RabbitMQ, or an outage there would restart every pod at once.
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          # Readiness: should it get traffic? Failing removes it from the Service, no restart.
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 2
+          resources:
+            {{- toYaml $svc.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true # logs go to stdout; nothing is written to disk
+            capabilities:
+              drop: [ALL]
+{{- end }}

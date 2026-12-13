@@ -1,5 +1,5 @@
 # PostgreSQL: one instance, one database + role per service (infra/postgres/initdb).
-# StatefulSet + headless Service + client Service.
+# StatefulSet + headless Service + client Service, and the init script as a ConfigMap.
 #
 # Why a StatefulSet, not a Deployment or a bare Pod:
 # - Self-healing: a deleted or evicted pod is re-created (a bare Pod is not).
@@ -10,22 +10,42 @@
 #
 # The init script runs only when the data directory is empty; to re-run it, delete the
 # pod's PVC (data-postgres-0) after deleting the StatefulSet.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-initdb
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: postgres
+    app.kubernetes.io/part-of: payops
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+    helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version }}
+data:
+  01-service-databases.sh: |
+    {{- required "postgres.initdbScript is required: --set-file postgres.initdbScript=infra/postgres/initdb/01-service-databases.sh" .Values.postgres.initdbScript | nindent 4 }}
+---
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: postgres
-  namespace: payops
+  namespace: {{ .Release.Namespace }}
   labels:
     app.kubernetes.io/name: postgres
     app.kubernetes.io/part-of: payops
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+    helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version }}
 spec:
   # Exactly one. Not a high-availability setting: a second replica would be a second,
   # empty, independent database behind the same Service. Replication needs an operator
   # (e.g. CloudNativePG) or a managed database (Cloud SQL on GCP).
   replicas: 1
   # The headless Service that gives each pod its own DNS name
-  # (postgres-0.postgres-headless.payops.svc.cluster.local). Must exist; can't be changed.
+  # (postgres-0.postgres-headless.<namespace>.svc.cluster.local). Must exist; can't be changed.
   serviceName: postgres-headless
+  # Only the name label, here and in the Services: a selector can't be changed after
+  # creation, so it must not include the release or chart-version labels the objects carry.
   selector:
     matchLabels:
       app.kubernetes.io/name: postgres
@@ -35,15 +55,20 @@ spec:
   updateStrategy:
     type: RollingUpdate
   # Keep the PVC when the StatefulSet is deleted or scaled down (the default, spelled out):
-  # deleting the StatefulSet must never delete the database.
+  # deleting the StatefulSet (or `helm uninstall`) must never delete the database.
   persistentVolumeClaimRetentionPolicy:
     whenDeleted: Retain
     whenScaled: Retain
   template:
     metadata:
       labels:
-        app.kubernetes.io/name: postgres # the Services below select pods by this label
+        app.kubernetes.io/name: postgres
         app.kubernetes.io/part-of: payops
+        app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/managed-by: {{ .Release.Service }}
+        helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version }}
+      # No checksum annotation for the init script: a changed ConfigMap doesn't restart the
+      # pod, and the script only runs on an empty volume anyway.
     spec:
       # Postgres doesn't call the Kubernetes API: don't give it an API token.
       automountServiceAccountToken: false
@@ -65,7 +90,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: postgres
-          image: postgres:18-alpine
+          image: {{ .Values.postgres.image }}
           ports:
             - name: postgres
               containerPort: 5432
@@ -77,14 +102,14 @@ spec:
               value: payops
             - name: POSTGRES_PASSWORD
               valueFrom:
-                secretKeyRef: { name: payops-secrets, key: postgres-admin-password }
+                secretKeyRef: { name: {{ .Values.secretName }}, key: postgres-admin-password }
             # Read by the init script to create each service's role.
             - name: WEBHOOK_API_DB_PASSWORD
               valueFrom:
-                secretKeyRef: { name: payops-secrets, key: webhook-api-db-password }
+                secretKeyRef: { name: {{ .Values.secretName }}, key: webhook-api-db-password }
             - name: LEDGER_WORKER_DB_PASSWORD
               valueFrom:
-                secretKeyRef: { name: payops-secrets, key: ledger-worker-db-password }
+                secretKeyRef: { name: {{ .Values.secretName }}, key: ledger-worker-db-password }
           volumeMounts:
             # Postgres 18 keeps data in a versioned subfolder (18/docker); mount the parent.
             - name: data
@@ -123,8 +148,7 @@ spec:
             timeoutSeconds: 5
             failureThreshold: 3
           resources:
-            requests: { cpu: 100m, memory: 256Mi }
-            limits: { memory: 512Mi }
+            {{- toYaml .Values.postgres.resources | nindent 12 }}
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
@@ -134,7 +158,9 @@ spec:
           configMap:
             name: postgres-initdb
   # One PVC per pod, named <template>-<statefulset>-<ordinal>: data-postgres-0. Created on
-  # first start and reused by every later postgres-0.
+  # first start and reused by every later postgres-0. volumeClaimTemplates can't be changed
+  # after creation, so its labels stay exactly the two from before the chart existed: adding
+  # one (e.g. the chart version) would make every upgrade of the StatefulSet fail.
   volumeClaimTemplates:
     - metadata:
         name: data
@@ -145,20 +171,23 @@ spec:
         accessModes: [ReadWriteOnce] # mounted read-write by one node at a time
         resources:
           requests:
-            storage: 2Gi
-        # No storageClassName: the cluster default (minikube: "standard", a host path;
-        # GKE: a Persistent Disk).
+            storage: {{ .Values.postgres.storage }}
+        # No storageClassName: the cluster default (minikube: "standard", a host path).
 ---
 # Headless (clusterIP: None): no virtual IP; DNS returns the pod IPs and gives each pod a
-# stable name. Required by the StatefulSet (serviceName above); clients use "postgres".
+# stable name. Required by the StatefulSet (serviceName above). Clients use "postgres", a
+# stable virtual IP that forwards to the pod only while it is ready.
 apiVersion: v1
 kind: Service
 metadata:
   name: postgres-headless
-  namespace: payops
+  namespace: {{ .Release.Namespace }}
   labels:
     app.kubernetes.io/name: postgres
     app.kubernetes.io/part-of: payops
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+    helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version }}
 spec:
   clusterIP: None
   selector:
@@ -168,16 +197,17 @@ spec:
       port: 5432
       targetPort: postgres
 ---
-# What the apps connect to: postgres.payops.svc.cluster.local, a stable virtual IP that
-# forwards to the pod only while it is ready, whatever its current IP.
 apiVersion: v1
 kind: Service
 metadata:
   name: postgres
-  namespace: payops
+  namespace: {{ .Release.Namespace }}
   labels:
     app.kubernetes.io/name: postgres
     app.kubernetes.io/part-of: payops
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+    helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version }}
 spec:
   selector:
     app.kubernetes.io/name: postgres

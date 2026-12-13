@@ -52,8 +52,7 @@ apps/ops-console/         React + TS — ops console and Copilot UI     (Phase 2
 services/ai-copilot/      Python + FastAPI — AI Copilot, MCP server   (Phase 3 skeleton, Phase 5)
 services/wallet/          NestJS — wallets and transfers              (Phase 4)
 evals/                    Golden datasets, eval runner, reports      (Phase 5)
-infra/k8s/                Kubernetes manifests for minikube: manifests/<NN-layer>/ (00-namespace … 50-ingress), jobs/ (migration Jobs); pre-Helm
-infra/helm/               Helm chart for all services
+infra/k8s/                Helm: charts/payops (apps, migration hooks, Ingresses), charts/payops-infra (in-cluster Postgres/RabbitMQ/Redis, local only), environments/<env>/ values (local, development, staging, pre-production, production)
 docs/                     ADRs, runbooks, PRDs, benchmark results
 packages/common/          Shared NestJS code (@payops/common): env base, logging, Swagger, health, metrics, HTTP timeouts
 scripts/                  Seed data, load tests, drills
@@ -107,11 +106,11 @@ uv run ruff check . && uv run mypy .
 # Docker images: build from the repo root (services include packages/common)
 docker build -f services/webhook-api/Dockerfile -t payops/webhook-api .                # start (production)
 docker build --target dev -f services/webhook-api/Dockerfile -t payops/webhook-api:dev . # start:dev (mount src/, see README)
-# Kubernetes (minikube): setup steps in README "Kubernetes (minikube)"
+# Kubernetes (Helm; minikube = the local environment): setup steps in README "Kubernetes"
 docker build --target migrate -f services/webhook-api/Dockerfile -t payops/webhook-api-migrate:local . # migration image (pnpm migration:run)
-pnpm k8s:deploy --context minikube --restart   # infra + config, migration Jobs (waits), then apps; needs the Secret + initdb ConfigMap
-kubectl apply -R -f infra/k8s/manifests/   # without the migration wait; after the payops-secrets Secret and postgres-initdb ConfigMap exist
-helm upgrade --install payops infra/helm/payops -f infra/helm/payops/values-dev.yaml
+pnpm k8s:deploy --env local --context minikube --restart   # payops-infra (local only), then payops: migration hooks (waits), then apps; needs the payops-secrets Secret
+pnpm k8s:deploy --env staging --context <ctx> -- --set global.image.registry=<reg> --set global.image.tag=<sha>   # args after -- go to helm upgrade
+helm template payops infra/k8s/charts/payops -f infra/k8s/environments/local/payops.yaml   # render without a cluster
 ```
 
 ## Domain rules (never break these)

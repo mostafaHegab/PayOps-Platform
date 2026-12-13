@@ -1,0 +1,14 @@
+# pre-production: the same shape and size as production, for the last check of a release
+# (load tests, migration rehearsals on production-sized data). Deliberately close to empty:
+# anything set here is a difference from production that a release isn't tested against.
+#
+# Not set here, so required on every deploy:
+#   global.image.registry, global.image.tag      from CI, per build
+#   config.POSTGRES_HOST, REDIS_HOST, RABBITMQ_HOST   once the managed services exist (planned)
+
+global:
+  appEnv: pre-production
+
+ingress:
+  webhooks:
+    host: webhooks.preprod.payops.example

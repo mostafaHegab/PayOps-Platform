@@ -1,0 +1,148 @@
+# Defaults for the payops chart, shaped for production. An environment file
+# (infra/k8s/environments/<env>/payops.yaml) overrides only what differs, so anything not set
+# there runs as in production. Empty strings mark values every environment must provide; the
+# templates refuse to render without them.
+
+global:
+  # APP_ENV of every service: local | development | staging | pre-production | production.
+  appEnv: production
+  image:
+    # Images are <registry>/<service>:<tag> and <registry>/<service>-migrate:<tag>, built from
+    # the same commit (README "Docker images"). CI sets both per build, e.g.
+    # --set global.image.registry=europe-west1-docker.pkg.dev/<project>/payops
+    # --set global.image.tag=<git sha>. A new tag changes the pod template, which rolls out.
+    registry: ''
+    tag: ''
+    pullPolicy: IfNotPresent
+  # Not created by this chart (kept out of git): database passwords, RabbitMQ credentials and
+  # the webhook signing secret. Locally created with kubectl (README); on GCP synced from
+  # Secret Manager (planned).
+  secretName: payops-secrets
+  # Spread each service's pods over zones as well as nodes. Needs nodes labelled with
+  # topology.kubernetes.io/zone (GKE regional clusters are).
+  spreadOverZones: true
+  # Set by `pnpm k8s:deploy --restart` to restart every service's pods: the same pod
+  # annotation `kubectl rollout restart` sets. For environments whose image tag never changes
+  # (local: :local); everywhere else a new tag rolls out by itself.
+  restartedAt: ''
+
+# Settings every service gets as environment variables. A service's own `config` adds to
+# these and wins on a clash. Every value must be non-empty: hosts differ per environment, so
+# they are empty here and set in each environment file. Quote numbers: Helm reads unquoted
+# ones as floats, and a large one would render as 1e+06.
+config:
+  NODE_ENV: production # what the runtime image is built for; required in staging and above
+  LOG_LEVEL: info
+  HANDLER_TIMEOUT_MS: '5000'
+  HTTP_HEADERS_TIMEOUT_MS: '10000'
+  HTTP_REQUEST_TIMEOUT_MS: '15000'
+  HTTP_KEEP_ALIVE_TIMEOUT_MS: '65000'
+  POSTGRES_HOST: ''
+  POSTGRES_PORT: '5432'
+  REDIS_HOST: ''
+  REDIS_PORT: '6379'
+  RABBITMQ_HOST: ''
+  RABBITMQ_PORT: '5672'
+  RABBITMQ_VHOST: /
+
+# One entry per service. The key is the service's name: Deployment, Service, autoscaler,
+# container and image (<registry>/<key>). Adding a service is one entry here.
+services:
+  webhook-api:
+    port: 3000
+    config:
+      POSTGRES_USER: webhook_api
+      POSTGRES_DB: webhook_api
+    # Environment variable -> key in the Secret (global.secretName). By key, so names in the
+    # Secret don't have to match the app's variables.
+    secretEnv:
+      POSTGRES_PASSWORD: webhook-api-db-password
+      RABBITMQ_USER: rabbitmq-user
+      RABBITMQ_PASSWORD: rabbitmq-password
+      WEBHOOK_SIGNING_SECRET: webhook-signing-secret
+    # On delete, the pod is removed from the Service's endpoints and sent SIGTERM at the
+    # same time; kube-proxy and load balancers take a few seconds to notice. Wait before
+    # SIGTERM so requests that still arrive in that window are served, not refused. 0 = no
+    # wait (ledger-worker: nothing routes requests to it).
+    preStopSleepSeconds: 5
+    resources:
+      requests: { cpu: 100m, memory: 128Mi }
+      # Memory limit only: a CPU limit throttles Node's event loop and hurts latency.
+      limits: { memory: 384Mi }
+    autoscaling:
+      # Never fewer than two, for availability: one can crash or be replaced during a
+      # rollout while the other keeps serving.
+      minReplicas: 2
+      # Each pod opens its own Postgres pool (TypeORM default 10), so maxReplicas x pool
+      # size, summed over the services, must fit max_connections (Cloud SQL: per tier).
+      maxReplicas: 5
+      # Percent of the pods' *request*, averaged over the pods. See templates/hpa.yaml.
+      targetCPUUtilization: 70
+      targetMemoryUtilization: 80
+    migrations:
+      # A pre-install/pre-upgrade hook Job running `pnpm migration:run <service>` from the
+      # service's migrate image; see templates/migration-job.yaml.
+      enabled: true
+      resources:
+        # ts-node type-checks the data source and migrations at start.
+        requests: { cpu: 100m, memory: 256Mi }
+        limits: { memory: 768Mi }
+
+  ledger-worker:
+    port: 3001
+    config:
+      POSTGRES_USER: ledger_worker
+      POSTGRES_DB: ledger_worker
+    secretEnv:
+      POSTGRES_PASSWORD: ledger-worker-db-password
+      RABBITMQ_USER: rabbitmq-user
+      RABBITMQ_PASSWORD: rabbitmq-password
+    preStopSleepSeconds: 0
+    resources:
+      requests: { cpu: 100m, memory: 128Mi }
+      limits: { memory: 384Mi }
+    # Same as webhook-api. CPU and memory only, so a backlog alone doesn't scale it: a
+    # consumer can fall far behind while its CPU and memory stay low (each message mostly
+    # waits on I/O). Watch the queue length until a queue-based metric is added.
+    autoscaling:
+      minReplicas: 2
+      maxReplicas: 5
+      targetCPUUtilization: 70
+      targetMemoryUtilization: 80
+    migrations:
+      enabled: true
+      resources:
+        requests: { cpu: 100m, memory: 256Mi }
+        limits: { memory: 768Mi }
+
+ingress:
+  # gce: GKE's built-in controller, which creates a Google external Application Load
+  # Balancer with a public IP and health-checks the pods on their readiness path (/readyz).
+  # Any other value (e.g. nginx) is written to spec.ingressClassName.
+  className: gce
+  # Added to both Ingresses (controller-specific settings, e.g. ingress-nginx timeouts). With
+  # gce, the template also sets the class annotation and turns off plain HTTP.
+  annotations: {}
+  # GKE: a Google-managed certificate per host (a ManagedCertificate object, provisioned once
+  # the host's DNS points at the load balancer). Off where tlsSecretName provides one.
+  gkeManagedCertificates: true
+
+  # Providers -> webhook-api, /webhooks only. /healthz, /readyz and /metrics stay inside the
+  # cluster: metrics reveal internals, and /readyz runs database queries on every call.
+  webhooks:
+    host: ''
+    # A TLS Secret (kubernetes.io/tls) for the host, when not using managed certificates.
+    tlsSecretName: ''
+
+  # Operations staff: /webhook-events -> webhook-api; /ledger and /dead-letters ->
+  # ledger-worker. A separate host so it can get its own protection (auth, IP allowlist, a
+  # private load balancer) without touching provider traffic.
+  #
+  # NO AUTHENTICATION YET: anyone who can reach this host can read every merchant's events
+  # and ledger, create and replay events and requeue dead letters. Off by default; turned on
+  # only for the local cluster. Before enabling it anywhere else, add authentication in the
+  # apps or at the edge (e.g. Identity-Aware Proxy on GKE).
+  ops:
+    enabled: false
+    host: ''
+    tlsSecretName: ''

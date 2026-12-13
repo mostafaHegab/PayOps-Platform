@@ -235,45 +235,57 @@ pnpm compose:dev down
 - To avoid repeating `-f`, set `COMPOSE_FILE=compose.yaml:compose.dev.yaml` (use `;` as the
   separator on Windows) in your shell or in the git-ignored root `.env`.
 
-## Kubernetes (minikube)
+## Kubernetes (Helm)
 
-`infra/k8s/` holds plain manifests for a local cluster, a step before the Helm chart. They are
-shaped for a real cluster (`APP_ENV=production`); minikube only stands in for one. Everything
-lives in the `payops` namespace, each component behind a ClusterIP Service.
+`infra/k8s/` deploys the platform with Helm, one set of charts for every environment. Each
+environment is a folder of values files that hold only what differs from production:
 
 ```text
 infra/k8s/
-  manifests/        one folder per layer, numbered in the order they must exist
-    00-namespace/   namespace.yaml
-    10-infra/       postgres.yaml, redis.yaml, rabbitmq.yaml (StatefulSets)
-    20-config/      <app>.yaml (ConfigMaps)
-    30-apps/        <app>.yaml (Deployment + Service)
-    40-autoscaling/ <app>.yaml (HorizontalPodAutoscaler)
-    50-ingress/     webhook-api.yaml (providers), ops.yaml (operations staff)
-  jobs/             <app>-migrate.yaml (migration Jobs, run by pnpm k8s:deploy)
+  charts/
+    payops/          webhook-api and ledger-worker: Deployment, Service, autoscaler and
+                     migration Job each (rendered from one `services` map), and the Ingresses
+    payops-infra/    PostgreSQL, RabbitMQ and Redis as StatefulSets, for environments
+                     without managed services
+  environments/
+    local/           payops.yaml, payops-infra.yaml   minikube on your machine
+    development/     payops.yaml                      shared cluster (GKE, planned)
+    staging/         payops.yaml                      production-shaped release testing
+    pre-production/  payops.yaml                      production's size, last check
+    production/      payops.yaml
 ```
 
-`kubectl apply -R -f infra/k8s/manifests/` walks the folders and files in name order, so the
-namespace exists before anything in it. Within a layer the order doesn't matter, so files
-are named after what they hold. A new service adds one file to each app layer (20 to 40)
-and, with a database, a Job.
+- **Values.** `charts/payops/values.yaml` is production. An environment file overrides only
+  what differs (APP_ENV, hosts, autoscaling bounds, the ingress controller), so a setting
+  nobody overrides runs everywhere as in production. Helm merges `values.yaml`, then
+  `-f environments/<env>/payops.yaml`, then any `--set`, later ones winning key by key.
+- **Required values.** Empty defaults mark what each environment must provide; rendering
+  fails without them instead of deploying something half-configured. Outside `local` they
+  are the image registry and tag (from CI per build), and the Postgres, Redis and RabbitMQ
+  hosts (once the managed services exist; planned). A wrong `global.appEnv` fails the same way.
+- **Two releases.** `payops-infra` (StatefulSets holding the data) and `payops` (the apps)
+  are separate, so an app deploy or rollback never touches the databases. `pnpm k8s:deploy`
+  installs `payops-infra` only for environments with a `payops-infra.yaml` (only `local`
+  now); the others use managed services.
+- **What differs per environment:**
 
-- **webhook-api and ledger-worker:** a Deployment each, autoscaled between 2 and 5 pods
-  (see Autoscaling below). A deleted or crashed pod is replaced at once, and a new version rolls out one pod at a time with no downtime
-  (`maxSurge: 1`, `maxUnavailable: 0`). An old pod is removed only after a new one has
-  passed its startup and readiness probes and stayed ready for 15 s (`minReadySeconds`); a
-  new version that never gets there leaves the old pods serving and the rollout fails after
-  180 s (roll it back with `kubectl rollout undo`). The Service spreads requests over the ready
-  webhook-api pods; the ledger-workers share the queue as competing consumers.
-- **PostgreSQL, RabbitMQ and Redis:** a StatefulSet each, with one pod (`postgres-0`,
-  `rabbitmq-0`, `redis-0`). A deleted pod is re-created with the same name and, for
-  Postgres and RabbitMQ, the same PersistentVolumeClaim (`data-postgres-0`,
-  `data-rabbitmq-0`), so the data survives; Redis is a cache and starts empty. A
-  StatefulSet, not a Deployment: RabbitMQ names its data after the hostname, and an update
-  removes the old pod before starting the new one, so two Postgres servers never share a
-  volume. Each has a headless Service (`<name>-headless`, required by the StatefulSet) and
-  the usual Service the apps connect to. Keep `replicas: 1`: more replicas would be
-  separate, unreplicated servers behind one Service. Deleting a StatefulSet keeps its PVCs.
+  |                | APP_ENV          | Pods per service    | Ingress                                         | Ops host |
+  | -------------- | ---------------- | ------------------- | ----------------------------------------------- | -------- |
+  | local          | `local`          | 2–5                 | nginx, `*.payops.local`, self-signed TLS        | on       |
+  | development    | `development`    | 1–2                 | gce, `webhooks.dev.payops.example`, managed TLS | off      |
+  | staging        | `staging`        | 2–3                 | gce, `webhooks.staging.payops.example`          | off      |
+  | pre-production | `pre-production` | 2–5 (as production) | gce, `webhooks.preprod.payops.example`          | off      |
+  | production     | `production`     | 2–5                 | gce, `webhooks.payops.example`                  | off      |
+
+  Only `local` has been deployed; the GKE environments render (`helm template`) but their
+  clusters, managed services and DNS are planned. The `.example` domains are placeholders.
+
+- **The ops host is off outside `local`:** it has no authentication yet (see the webhook-api
+  and ledger-worker operations endpoints). Turn it on elsewhere only after adding it.
+
+### Deploy to minikube (local)
+
+Needs Docker, minikube, kubectl and Helm 4 (`winget install Helm.Helm`).
 
 ```powershell
 # 1. Build the runtime images and copy them into minikube (it can't see Docker Desktop's images)
@@ -285,120 +297,156 @@ docker build --target migrate -f services/ledger-worker/Dockerfile -t payops/led
 minikube image load --overwrite=true payops/webhook-api:local payops/webhook-api-migrate:local `
   payops/ledger-worker:local payops/ledger-worker-migrate:local
 
-# 2. Namespace, then the Secret and the init-script ConfigMap (kept out of git; synthetic values)
-kubectl apply -f infra/k8s/manifests/00-namespace/
-kubectl -n payops create secret generic payops-secrets `
+# 2. Namespace and the Secret (kept out of git and out of the charts; synthetic values)
+kubectl --context minikube create namespace payops
+kubectl --context minikube -n payops create secret generic payops-secrets `
   --from-literal=postgres-admin-password=payops-local `
   --from-literal=webhook-api-db-password=webhook-api-local `
   --from-literal=ledger-worker-db-password=ledger-worker-local `
   --from-literal=rabbitmq-user=payops `
   --from-literal=rabbitmq-password=payops-local `
   --from-literal=webhook-signing-secret=change-me-local-only
-kubectl -n payops create configmap postgres-initdb --from-file=infra/postgres/initdb
 
-# 3. metrics-server, for autoscaling (once per cluster; built into GKE)
+# 3. Add-ons, once per cluster: metrics-server for autoscaling, ingress-nginx for the Ingresses
 minikube addons enable metrics-server
-
-# 4. Deploy: infrastructure and settings, then each service's migration Job (waits for it
-#    to succeed), then the apps. Run it again after every image rebuild (step 1).
-pnpm k8s:deploy --context minikube --restart
-
-# 5. Reach the API directly (all routes, bypasses the ingress)
-kubectl -n payops port-forward svc/webhook-api 3000:3000  # then POST /webhooks/:provider
-
-# 6. Or through the ingress: providers on webhooks.payops.local (only /webhooks/*), operations
-#    staff on ops.payops.local (/webhook-events, /ledger, /dead-letters; no authentication yet).
-#    Any order works: the controller picks up the Ingresses and certificates when they appear.
 minikube addons enable ingress
+
+# 4. TLS certificates for the two hosts (self-signed; the Ingresses refer to these Secrets)
 & "C:\Program Files\Git\usr\bin\openssl.exe" req -x509 -newkey rsa:2048 -nodes -days 365 `
   -keyout $env:TEMP\tls.key -out $env:TEMP\tls.crt `
   -subj "/CN=webhooks.payops.local" -addext "subjectAltName=DNS:webhooks.payops.local"
-kubectl -n payops create secret tls webhook-api-tls --cert=$env:TEMP\tls.crt --key=$env:TEMP\tls.key
+kubectl --context minikube -n payops create secret tls webhook-api-tls --cert=$env:TEMP\tls.crt --key=$env:TEMP\tls.key
 & "C:\Program Files\Git\usr\bin\openssl.exe" req -x509 -newkey rsa:2048 -nodes -days 365 `
   -keyout $env:TEMP\ops.key -out $env:TEMP\ops.crt `
   -subj "/CN=ops.payops.local" -addext "subjectAltName=DNS:ops.payops.local"
-kubectl -n payops create secret tls ops-tls --cert=$env:TEMP\ops.crt --key=$env:TEMP\ops.key
+kubectl --context minikube -n payops create secret tls ops-tls --cert=$env:TEMP\ops.crt --key=$env:TEMP\ops.key
+Remove-Item $env:TEMP\tls.key, $env:TEMP\ops.key
+
+# 5. Deploy: payops-infra (waits until ready), then payops: each service's migration Job
+#    (waits for it), then the apps (waits for the rollouts). Run it again after every image
+#    rebuild (step 1); --restart rolls out the rebuilt :local images.
+pnpm k8s:deploy --env local --context minikube --restart
+
+# 6. Reach the apps through the ingress: providers on webhooks.payops.local (only /webhooks/*),
+#    operations staff on ops.payops.local (/webhook-events, /ledger, /dead-letters).
 minikube tunnel                                           # in a second terminal, as administrator
 curl.exe -k --resolve webhooks.payops.local:443:127.0.0.1 https://webhooks.payops.local/webhooks/acme ...
 curl.exe -k --resolve ops.payops.local:443:127.0.0.1 "https://ops.payops.local/dead-letters?status=pending"
+# Or directly, all routes, bypassing the ingress:
+kubectl --context minikube -n payops port-forward svc/webhook-api 3000:3000
 ```
 
-- **Check the context first.** `kubectl config current-context` must be `minikube`; add
-  `--context minikube` to be sure the manifests never land on another cluster.
+- **Always pass the context.** `pnpm k8s:deploy` requires `--context`, so a deploy never lands
+  on whatever cluster kubectl points at. `--namespace` defaults to `payops`; the local values
+  assume it (the Service DNS names below).
+- **Moving from the plain manifests** (a cluster deployed with `kubectl apply` before the
+  charts existed): delete the old objects and let the deploy create them, rather than letting
+  Helm take them over (`--take-ownership`). A takeover keeps fields Helm doesn't set, such
+  as the old `envFrom` pointing at the ConfigMaps the charts no longer create:
+  `kubectl -n payops delete deploy,sts,svc,hpa,ing,cm,job -l app.kubernetes.io/part-of=payops`
+  and `kubectl -n payops delete configmap postgres-initdb`. That stops everything until the
+  deploy; the PVCs and Secrets aren't touched, so the data and passwords are kept.
+- **Without a cluster:** `helm template payops infra/k8s/charts/payops -f
+infra/k8s/environments/<env>/payops.yaml` prints what would be applied (add the required
+  `--set` values outside `local`); `helm lint` checks the chart.
+- **Other environments:** `pnpm k8s:deploy --env staging --context <gke-context> --
+--set global.image.registry=<registry> --set global.image.tag=<git sha> --set
+config.POSTGRES_HOST=...`; everything after `--` goes to `helm upgrade`. Planned: CI runs
+  this per environment.
+- **Releases:** `helm -n payops list` and `helm -n payops history payops` show the deployed
+  revisions; `helm -n payops rollback payops <revision>` returns to one. A rollback restores
+  the manifests, not the database: migrations must stay backward compatible.
+
+### How it works
+
+- **webhook-api and ledger-worker:** a Deployment each, autoscaled between the bounds above
+  (see Autoscaling below). A deleted or crashed pod is replaced at once, and a new version
+  rolls out one pod at a time with no downtime (`maxSurge: 1`, `maxUnavailable: 0`). An old
+  pod is removed only after a new one has passed its startup and readiness probes and stayed
+  ready for 15 s (`minReadySeconds`). A new version that never gets there leaves the old pods
+  serving; the rollout fails after 180 s, `helm upgrade --wait` fails, and the deploy script's
+  `--rollback-on-failure` returns to the previous release. The Service spreads requests over
+  the ready webhook-api pods; the ledger-workers share the queue as competing consumers.
+- **Settings** are environment variables rendered into the pod template from the values
+  (`config` shared, plus each service's own), not a ConfigMap. A changed value changes the
+  template, so the Deployment rolls out by itself. Passwords and the signing secret come
+  from the `payops-secrets` Secret by key (`secretEnv`), which the charts never create.
+- **Migrations** run as a Helm hook (`pre-install,pre-upgrade`): a Job per service from its
+  `migrate` image, running `pnpm migration:run <service>` as on your machine. Helm runs it
+  before changing any other object and waits; if it fails (3 attempts, 10 minutes at most),
+  the upgrade fails before any Deployment changes, so the running version keeps serving, and
+  the script prints the migration pods' logs. Migrations must be backward compatible
+  (expand, then contract): old pods run on the new schema until they're replaced. The Job
+  gets only the database password from the Secret. It stays for its logs
+  (`kubectl -n payops logs job/webhook-api-migrate`) until the next deploy replaces it, a
+  day at most. Its pods are labelled `<service>-migrate`, so the service's Service never
+  routes to them. The TypeORM CLI takes no lock: never run two deploys of one environment
+  at once.
+- **PostgreSQL, RabbitMQ and Redis** (`payops-infra`, local only): a StatefulSet each, with
+  one pod (`postgres-0`, `rabbitmq-0`, `redis-0`). A deleted pod is re-created with the same
+  name and, for Postgres and RabbitMQ, the same PersistentVolumeClaim (`data-postgres-0`,
+  `data-rabbitmq-0`), so the data survives; Redis is a cache and starts empty. A
+  StatefulSet, not a Deployment: RabbitMQ names its data after the hostname, and an update
+  removes the old pod before starting the new one, so two Postgres servers never share a
+  volume. Keep one replica: more would be separate, unreplicated servers behind one Service.
+  The PVCs outlive the StatefulSets and `helm uninstall`. The init script
+  (`infra/postgres/initdb`) is passed in with `--set-file`, so Compose and Kubernetes share
+  one copy; it runs only on an empty volume.
+- **Labels.** Selectors use only `app.kubernetes.io/name`: a selector (and a StatefulSet's
+  `volumeClaimTemplates`) can't change after creation, so it must not include the chart
+  version or release labels that every object also carries.
 - **Service discovery** is DNS: every Service gets the name
   `<service>.<namespace>.svc.cluster.local`, resolving to its stable virtual IP, and
-  kube-proxy forwards connections to a ready pod behind it (the Service's EndpointSlice lists
-  them). The apps' ConfigMaps use these names fully qualified with a trailing dot, e.g.
-  `postgres.payops.svc.cluster.local.`: the dot makes the name absolute, so the resolver
-  skips the search domains it would otherwise try first (pods use `ndots:5`).
-- **Ingress** is the only way in from outside, over HTTPS, on two hosts.
-  `50-ingress/webhook-api.yaml`: `webhooks.payops.local`, path prefix `/webhooks` to
-  webhook-api, for providers. `50-ingress/ops.yaml`: `ops.payops.local`, `/webhook-events` to
-  webhook-api and `/ledger` and `/dead-letters` to ledger-worker, for operations staff. **The
-  ops host has no authentication yet** (a deliberate, temporary choice): anyone who can reach
-  it can read merchant data, create and replay events and requeue dead letters, so don't
-  expose it beyond a local cluster until it has. A separate host so it can get its own
-  protection without touching provider traffic. `/healthz`, `/readyz` and `/metrics` aren't
-  routed on either host. An
-  Ingress needs a controller: on minikube the `ingress` addon (ingress-nginx, retired upstream,
-  local use only) plus `minikube tunnel`; on GKE set `ingressClassName: gce`, which creates a
-  Google Application Load Balancer and health-checks pods on their readiness path. With curl,
-  `--resolve` sends the host name without editing the hosts file and `-k` accepts the
-  self-signed certificate.
-- **Migrations** run in a Job per service (`infra/k8s/jobs/<app>-migrate.yaml`) from the
-  service's `migrate` image, with the same command as on your machine,
-  `pnpm migration:run <app>`, and the app's ConfigMap and database password.
-  `pnpm k8s:deploy` (`scripts/k8s-deploy.mjs`) orders a deploy: apply the layers before the apps
-  (`00-namespace` to `20-config`), delete and re-create each Job (a Job can't be updated) and
-  wait for it, then apply the Deployments and wait for the rollouts. A failed Job (3
-  attempts, 10 minutes at most) prints its logs and stops the deploy before any Deployment
-  changes, so the running version keeps serving. Migrations must be backward compatible
-  (expand, then contract): old pods run on the new schema until they're replaced. The Jobs
-  are outside `manifests/`, so `kubectl apply -R -f infra/k8s/manifests/` never starts one
-  without the wait; their pods are labelled `<app>-migrate`, not `<app>`, so the app's
-  Service never routes to them. Logs: `kubectl -n payops logs job/webhook-api-migrate`
-  (kept a day). The TypeORM CLI takes no lock, so don't run two deploys at once; a Job runs
-  one pod at a time. The Helm chart will replace the script with pre-upgrade hooks.
+  kube-proxy forwards connections to a ready pod behind it. The local values use these names
+  fully qualified with a trailing dot, e.g. `postgres.payops.svc.cluster.local.`: the dot
+  makes the name absolute, so the resolver skips the search domains it would otherwise try
+  first (pods use `ndots:5`).
+- **Ingress** is the only way in from outside, over HTTPS, on two hosts: the providers' host,
+  path prefix `/webhooks` to webhook-api; and the ops host, `/webhook-events` to webhook-api
+  and `/ledger` and `/dead-letters` to ledger-worker. `/healthz`, `/readyz` and `/metrics`
+  aren't routed on either. A separate ops host so it can get its own protection without
+  touching provider traffic. `ingress.className` picks the controller: `nginx` on minikube
+  (the `ingress` addon, ingress-nginx, retired upstream, local use only, plus
+  `minikube tunnel`); `gce` on GKE, which creates a Google Application Load Balancer,
+  health-checks pods on their readiness path, and gets a Google-managed certificate per
+  host (`ManagedCertificate`) with plain HTTP turned off. With curl, `--resolve` sends the
+  host name without editing the hosts file and `-k` accepts the self-signed certificate.
 - **Startup order.** Kubernetes has no `depends_on`. The apps exit if Postgres or RabbitMQ
   isn't reachable yet and the kubelet restarts them with back-off, so a few restarts on the
   first start are expected (`kubectl -n payops logs <pod> --previous` shows why).
-- **Probes.** Liveness uses `/healthz` (process only, so a database outage doesn't restart every
-  pod), readiness uses `/readyz` (Postgres and RabbitMQ checks; failing takes the pod out of
-  its Service without restarting it), and a startup probe covers slow boots.
+- **Probes.** Liveness uses `/healthz` (process only, so a database outage doesn't restart
+  every pod), readiness uses `/readyz` (Postgres and RabbitMQ checks; failing takes the pod
+  out of its Service without restarting it), and a startup probe covers slow boots.
 - **Security.** Every container runs as its image's non-root user with all capabilities
   dropped, no privilege escalation and no service-account token; the apps and Redis also
-  have a read-only root filesystem. `enableServiceLinks: false` stops Kubernetes from injecting
-  variables such as `REDIS_PORT=tcp://…`, which would clash with the app settings.
-- **Updates.** A Deployment rolls out when its pod template changes. Images use
-  `imagePullPolicy: Never` and the fixed tag `:local`, so a rebuilt image (loaded again with
-  `minikube image load`) or an edited ConfigMap doesn't change the template. Trigger the
-  rollout yourself with `rollout restart`, follow it with `rollout status`, and go back to
-  the previous version with `rollout undo` (each followed by `deployment/webhook-api`). On
-  a real cluster, CI sets a new image tag or digest per build, which changes the template
-  by itself.
-- **Switching from ReplicaSets or bare Pods:** delete them first. A Deployment adopts a
-  ReplicaSet that matches its selector, and a ReplicaSet adopts matching bare pods; deleting
-  them avoids mixing old and new pods:
-  `kubectl -n payops delete rs webhook-api ledger-worker`. For the infrastructure (bare
-  Pods before), `kubectl -n payops delete pod postgres redis rabbitmq` before applying: the
-  Services select by label, so an old and a new Postgres would otherwise both receive
-  connections. The StatefulSets get new, empty volumes (`data-*-0`); `pnpm k8s:deploy` runs
-  the migrations again. The old `postgres-data` and `rabbitmq-data` PVCs stay until you delete them.
-- **Reset:** `kubectl delete namespace payops` deletes everything, including the volumes.
-  To start only the database over (re-running the init script), delete the StatefulSet and
-  then its PVC: `kubectl -n payops delete statefulset postgres`,
-  `kubectl -n payops delete pvc data-postgres-0`, then apply again.
+  have a read-only root filesystem. `enableServiceLinks: false` stops Kubernetes from
+  injecting variables such as `REDIS_PORT=tcp://…`, which would clash with the app settings.
+- **Updates.** A Deployment rolls out when its pod template changes. Outside `local`, CI sets a
+  new image tag per build, which does. Locally the tag is always `:local` (with
+  `imagePullPolicy: Never`), so `--restart` sets `global.restartedAt`, the pod annotation
+  `kubectl rollout restart` uses; a later deploy without `--restart` keeps the previous value,
+  so it doesn't restart the pods again.
+- **Changing queue arguments** needs the old consumers gone first (see the ledger worker's
+  "Changing queue arguments"): `kubectl -n payops scale deployment/ledger-worker --replicas=0`
+  (the autoscaler leaves a Deployment at 0 alone), delete the queue, then deploy; Helm's
+  rollout brings the pods back at the autoscaler's minimum.
+- **Reset:** `helm -n payops uninstall payops payops-infra` removes the releases but keeps the
+  PVCs; `kubectl delete namespace payops` deletes everything, including the volumes and the
+  Secrets. To start only the database over (re-running the init script), delete the
+  StatefulSet and then its PVC (`kubectl -n payops delete statefulset postgres`,
+  `kubectl -n payops delete pvc data-postgres-0`), then deploy again.
 
 ### Autoscaling
 
-`infra/k8s/manifests/40-autoscaling/` scales each app between 2 and 5 pods:
+`templates/hpa.yaml` scales each service between `autoscaling.minReplicas` and
+`maxReplicas` (per environment, table above):
 
 | App           | Scales up when either is exceeded                                            |
 | ------------- | ---------------------------------------------------------------------------- |
 | webhook-api   | average CPU 70% of the 100m request; average memory 80% of the 128Mi request |
 | ledger-worker | the same                                                                     |
 
-Both use a HorizontalPodAutoscaler, which needs metrics-server (step 3 above).
+Both use a HorizontalPodAutoscaler, which needs metrics-server (local step 3; built into GKE).
 
 - **Two metrics.** The HPA computes a pod count for each metric and uses the higher, so either
   one can scale up, and it scales down only when both allow it.
@@ -411,11 +459,9 @@ Both use a HorizontalPodAutoscaler, which needs metrics-server (step 3 above).
   the idle usage (`kubectl top pods`); if idle pods are near it, raise the memory request.
 - **Up fast, down slowly.** Both add up to 2 pods every 30 s, and remove at most 1 pod per
   minute after 5 minutes of lower load, so a short dip doesn't remove pods needed again soon.
-- **The Deployments set no `replicas`;** the autoscalers own the count. Applying a
-  Deployment whose earlier version set `replicas` scales it to 1 for a moment, until its
-  autoscaler restores the minimum of 2.
+- **The Deployments set no `replicas`;** the autoscalers own the count.
 - **Ceiling.** Each pod opens its own Postgres pool (10 connections), so keep `maxReplicas`
-  x pool size within Postgres's `max_connections`.
+  x pool size, over all services, within Postgres's `max_connections`.
 - **Check:** `kubectl -n payops get hpa` shows targets, current values and
   replica counts; `kubectl -n payops describe hpa webhook-api` shows scaling events.
 
@@ -556,6 +602,9 @@ pnpm test:integration webhook-api
   (`ledger-worker.webhook-events.dlq`). For example
   `docker exec payops-rabbitmq rabbitmqctl delete_queue ledger-worker.webhook-events.dlq`, or
   `kubectl -n payops exec rabbitmq-0 -- rabbitmqctl delete_queue ledger-worker.webhook-events.dlq`.
+  Stop the old workers first: a running one re-declares the queue with the old arguments as
+  soon as its consumer is cancelled, and the new version then fails to start. In Kubernetes,
+  scale ledger-worker to 0 before deleting (Kubernetes above).
 
 ### Dead letters
 
@@ -668,8 +717,7 @@ services/ai-copilot/    AI Copilot and MCP server            (planned)
 services/wallet/        Wallets and transfers                (planned)
 evals/                  Golden datasets and eval runner      (planned)
 infra/postgres/initdb/  PostgreSQL init scripts (database per service)
-infra/k8s/              Kubernetes manifests for minikube: manifests/<NN-layer>/, jobs/ (migrations)
-infra/helm/             Helm chart                           (planned)
+infra/k8s/              Helm charts (payops, payops-infra) and per-environment values
 docs/adr/               Architecture decision records
 packages/common/        Shared NestJS code: env, logging, Swagger, health, metrics,
                         HTTP timeouts, Postgres (TypeORM), RabbitMQ, Redis
