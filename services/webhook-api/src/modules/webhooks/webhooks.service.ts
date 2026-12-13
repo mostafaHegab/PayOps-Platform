@@ -4,6 +4,7 @@ import {
   RabbitmqService,
   WEBHOOK_EVENTS_EXCHANGE,
   type WebhookEventMessage,
+  isMoneyMovingEvent,
   webhookMessageId,
   webhookRoutingKey,
 } from '@payops/common';
@@ -40,7 +41,9 @@ export class WebhooksService {
 
   /**
    * Stores a verified webhook event once per (provider, event_id) and publishes new events
-   * to RabbitMQ.
+   * that move money (isMoneyMovingEvent: a succeeded purchase, capture, refund or chargeback)
+   * to RabbitMQ. The others (authorize, void, pending, failed, zero amounts) are stored for
+   * the record and the ops console, but nothing downstream acts on them.
    *
    * Duplicates: one INSERT ... ON CONFLICT DO NOTHING RETURNING. It inserts the row or, if
    * the unique (provider, event_id) already exists, inserts nothing and returns no rows.
@@ -100,6 +103,14 @@ export class WebhooksService {
       if (!inserted) {
         this.logger.log(ids, 'duplicate webhook ignored');
         return { isDuplicate: true };
+      }
+
+      if (!isMoneyMovingEvent(event)) {
+        this.logger.log(
+          { ...ids, operation: event.operation, status: event.status },
+          'webhook stored; moves no money, not published',
+        );
+        return { isDuplicate: false };
       }
 
       const message: WebhookEventMessage = {

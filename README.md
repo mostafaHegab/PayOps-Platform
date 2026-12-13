@@ -415,7 +415,7 @@ Both use a HorizontalPodAutoscaler, which needs metrics-server (step 3 above).
 
 | Response | When                                                                                                            |
 | -------- | --------------------------------------------------------------------------------------------------------------- |
-| `202`    | Signature and body valid; new event stored and published                                                        |
+| `202`    | Signature and body valid; new event stored (and published if it moves money, see below)                         |
 | `200`    | Signature and body valid; `(provider, event_id)` already stored (`{"status":"duplicate"}`), not published again |
 | `401`    | Signature missing, malformed or wrong (same body in every case)                                                 |
 | `400`    | Signature valid, body invalid (for example, a currency other than `USD`)                                        |
@@ -425,7 +425,10 @@ Both use a HorizontalPodAutoscaler, which needs metrics-server (step 3 above).
 - **Storage:** each event is a row in `webhook_events` (one column per body field, plus
   `provider` and `received_at`), unique on `(provider, event_id)`. Duplicates are detected
   by a single `INSERT ... ON CONFLICT DO NOTHING`, which is safe under concurrent deliveries.
-- **Publishing:** new events go to the durable topic exchange `webhook.events` with routing
+- **Publishing:** only new events that move money are published: operation `purchase`,
+  `capture`, `refund` or `chargeback`, status `succeeded`, and `amount_minor` above zero
+  (`isMoneyMovingEvent` in `@payops/common`). Others (`authorize`, `void`, pending or failed
+  events) are stored and answered `202` but not published. Published events go to the durable topic exchange `webhook.events` with routing
   key `webhook.<provider>.<operation>` (for example `webhook.mockpay.purchase`), as
   persistent JSON with message id `<provider>:<event_id>` and the request's
   `x-correlation-id` header. The body has camelCase keys (`eventId`, `amountMinor`, ...;

@@ -186,6 +186,23 @@ describe('POST /webhooks/:provider (integration)', () => {
     expect(message?.body).not.toHaveProperty('metadata');
   });
 
+  it.each([
+    ['an authorize', { operation: 'authorize' }],
+    ['a void', { operation: 'void' }],
+    ['a pending purchase', { status: 'pending' }],
+    ['a failed refund', { operation: 'refund', status: 'failed' }],
+    ['a zero-amount purchase', { amount_minor: 0 }],
+  ])('stores %s but does not publish it (moves no money)', async (_label, change) => {
+    const event = { ...newEvent(), ...change };
+
+    const res = await post(event);
+    expect(res.status).toBe(202);
+    await expect(res.json()).resolves.toEqual({ status: 'accepted' });
+
+    expect(await rowsFor(event.event_id)).toHaveLength(1);
+    expect(await settledMessagesFor(event.event_id, 0)).toHaveLength(0);
+  });
+
   it('answers 200 to a redelivery and neither stores nor publishes it again', async () => {
     const event = newEvent();
     expect((await post(event)).status).toBe(202);

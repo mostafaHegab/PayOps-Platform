@@ -5,7 +5,8 @@
 import type { RabbitmqExchange } from '../modules/rabbitmq';
 
 /**
- * Where accepted webhook events are published. A topic exchange lets each consumer bind its
+ * Where webhook events that move money are published (isMoneyMovingEvent); every other
+ * accepted event is stored by webhook-api but not published. A topic exchange lets each consumer bind its
  * own queue with a pattern: `webhook.#` for every event, `webhook.mockpay.#` for one
  * provider, `webhook.*.refund` for one operation across providers.
  */
@@ -42,4 +43,33 @@ export interface WebhookEventMessage {
   merchantOrderId: string;
   occurredAt: string | null;
   receivedAt: string;
+}
+
+/**
+ * Operations that move money once they've succeeded. authorize and void only place or
+ * release a hold at the provider: no money changes hands, so the ledger records nothing.
+ */
+export const MONEY_MOVING_OPERATIONS = ['purchase', 'capture', 'refund', 'chargeback'] as const;
+
+export type MoneyMovingOperation = (typeof MONEY_MOVING_OPERATIONS)[number];
+
+/** The status of an operation that has happened (pending may still fail; failed never did). */
+export const SUCCEEDED_STATUS = 'succeeded';
+
+/**
+ * Whether an event moves money, and so is published to WEBHOOK_EVENTS_EXCHANGE and posted
+ * to the ledger: a succeeded purchase, capture, refund or chargeback of a non-zero amount.
+ * The single definition for the publisher's filter and the consumer's check.
+ *
+ * @param event The event's operation, status and amount (minor units).
+ * @returns true when the ledger must record it.
+ */
+export function isMoneyMovingEvent(
+  event: Pick<WebhookEventMessage, 'operation' | 'status' | 'amountMinor'>,
+): boolean {
+  return (
+    (MONEY_MOVING_OPERATIONS as readonly string[]).includes(event.operation) &&
+    event.status === SUCCEEDED_STATUS &&
+    event.amountMinor > 0
+  );
 }
