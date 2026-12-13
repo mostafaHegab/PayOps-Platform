@@ -36,7 +36,8 @@ async function bootstrap(): Promise<void> {
     setupSwagger(app, {
       title: 'PayOps Ledger Worker',
       description:
-        'Consumes payment events from the queue and records them in the double-entry ledger.',
+        'Consumes payment events from the queue and records them in the double-entry ledger. ' +
+        'Serves the operations endpoints: ledger transactions, merchant balances and dead letters.',
       // __dirname is dist/ at runtime; package.json sits one level up.
       version: readPackageVersion(join(__dirname, '..')),
     });
