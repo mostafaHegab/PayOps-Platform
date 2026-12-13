@@ -1,8 +1,11 @@
-# CI: lint, type-check and unit-test every project on each pull request.
+# CI: lint, type-check and unit-test the projects a pull request affects.
 #
-# The same three checks as the pre-push hook (scripts/pre-push.mjs), but on a clean machine
-# and for every project, so nothing depends on a developer's local state or hook. Integration
-# tests (Postgres, RabbitMQ) and image builds are planned as separate workflows.
+# The same three checks as the pre-push hook (scripts/pre-push.mjs), on a clean machine, so
+# nothing depends on a developer's local state or hook. Only affected projects run (Nx's
+# project graph): a change inside one service checks that service; a change in
+# packages/common checks it and every service that depends on it; a change to the lockfile,
+# nx.json or tsconfig.base.json checks everything. Integration tests (Postgres, RabbitMQ) and
+# image builds are planned as separate workflows.
 name: CI
 
 on:
@@ -38,8 +41,13 @@ jobs:
       matrix:
         task: [lint, typecheck, test]
     steps:
+      # GitHub checks out a merge of the pull request into its target branch. Full history
+      # (fetch-depth: 0, default 1), so the target branch's commit is there for Nx to diff
+      # against.
       - name: Check out the pull request
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       # pnpm first: setup-node's pnpm cache needs the pnpm binary to find the store. No
       # version here: it reads "packageManager" from package.json, the same pnpm as locally.
@@ -58,8 +66,21 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # The root scripts, as on a laptop: Nx runs the target for every project, building
-      # @payops/common first (dependsOn ^build) because the services import its dist/.
-      # `pnpm lint` also lints the root scripts/. Jest sees CI=true and never writes snapshots.
-      - name: Run ${{ matrix.task }}
-        run: pnpm ${{ matrix.task }} --output-style=static
+      # The root tooling (scripts/, eslint.config.mjs) is not an Nx project, so `affected`
+      # never covers it. It's tiny: always lint it, as the pre-push hook does.
+      - name: Lint the root scripts
+        if: matrix.task == 'lint'
+        run: pnpm exec eslint scripts eslint.config.mjs
+
+      # Nx diffs the target branch's commit (base) against the checked-out merge (HEAD), maps
+      # the changed files to projects, and adds every project that depends on one of them.
+      # It builds @payops/common first where needed (dependsOn ^build), because the
+      # services import its dist/. With nothing affected (docs, Helm, this file) it runs
+      # nothing and the check still passes. The base SHA goes through env rather than
+      # straight into the script: event data is never pasted into a shell command. Jest
+      # sees CI=true and never writes snapshots.
+      - name: Run ${{ matrix.task }} on affected projects
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          TASK: ${{ matrix.task }}
+        run: pnpm nx affected -t "$TASK" --base="$BASE_SHA" --head=HEAD --output-style=static

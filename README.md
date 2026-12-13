@@ -75,9 +75,13 @@ pnpm nx affected -t lint typecheck test # only projects changed vs dev
 ```
 
 A Husky pre-push hook lints, type-checks and tests the projects affected by the commits being
-pushed. CI (`.github/workflows/ci.yml`) runs the same three checks for every project on each
-pull request, as separate jobs: `check (lint)`, `check (typecheck)` and `check (test)`.
-Integration tests and image builds in CI are planned.
+pushed. CI (`.github/workflows/ci.yml`) runs the same three checks on each pull request, as
+separate jobs: `check (lint)`, `check (typecheck)` and `check (test)`. Both run only the
+affected projects: a change inside one service checks that service; a change in
+`packages/common` checks it and every service that uses it; a change to `pnpm-lock.yaml`,
+`nx.json` or `tsconfig.base.json` checks everything; docs, Helm and workflow changes check
+nothing (the checks still pass). `pnpm nx show projects --affected` shows what a branch
+affects. Integration tests and image builds in CI are planned.
 
 Services load shared packages (`packages/*`) from their compiled `dist/`. Nx builds them
 before `build`, `lint` and `test`; `start:dev` builds them once at startup, so restart it after
