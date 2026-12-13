@@ -14,7 +14,7 @@ It is a learning project, built in phases over a 32-week roadmap. All data is sy
 | Component                    | Path                      | Status                                                                                                  |
 | ---------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------- |
 | Webhook API (NestJS)         | `services/webhook-api/`   | Signed ingestion, deduplicated storage, RabbitMQ publishing, request timeouts, health, metrics, Swagger |
-| Ledger worker (NestJS)       | `services/ledger-worker/` | Consumes and logs webhook events from RabbitMQ; health, metrics, HTTP timeouts (postings planned)       |
+| Ledger worker (NestJS)       | `services/ledger-worker/` | Records money-moving webhook events as double-entry postings; retry queue, DLQ, health, metrics         |
 | Ops console (React)          | `apps/ops-console/`       | Planned (Phase 2)                                                                                       |
 | AI Copilot (Python, FastAPI) | `services/ai-copilot/`    | Planned (Phase 3)                                                                                       |
 | Wallet service (NestJS)      | `services/wallet/`        | Planned (Phase 4)                                                                                       |
@@ -38,6 +38,7 @@ cp services/webhook-api/.env.example services/webhook-api/.env     # synthetic v
 cp services/ledger-worker/.env.example services/ledger-worker/.env
 pnpm compose:infra up -d   # infrastructure only (see Compose below)
 pnpm migration:run webhook-api   # create/update webhook-api's tables
+pnpm migration:run ledger-worker # and the ledger's
 pnpm start:dev                     # or one service: pnpm start:dev webhook-api
 ```
 
@@ -48,9 +49,8 @@ RabbitMQ (`RABBITMQ_HOST`, `_PORT`, `_USER`, `_PASSWORD`, `_VHOST`). The passwor
 `POSTGRES_USER` and `POSTGRES_DB` have no default; everything else defaults to a local run.
 Each service has its own database and role (`webhook_api`, `ledger_worker`).
 `.env.example` points at the Compose containers (PostgreSQL on host port `54321`).
-webhook-api connects to PostgreSQL and RabbitMQ; ledger-worker connects to RabbitMQ (its
-database is not used yet). If your `.env` predates these settings, copy the connection block
-from `.env.example`.
+Both services connect to PostgreSQL and RabbitMQ. If your `.env` predates these settings,
+copy the connection block from `.env.example`.
 
 | Service       | URL                                               |
 | ------------- | ------------------------------------------------- |
@@ -478,24 +478,68 @@ pnpm test:integration webhook-api
 
 ## Ledger worker
 
-- **Queue:** on startup it asserts the `webhook.events` exchange and its own durable queue,
-  `ledger-worker.webhook-events`, bound to `webhook.#`. Each consuming service binds its own
-  queue, so each gets every event; events published while the worker is down wait in the
-  queue.
-- **Handling:** for now each event is logged (`webhook event received`) with identifiers and
-  the `x-correlation-id` header as `correlation_id`; amounts are never logged. Ledger postings
-  are planned.
-- **Acknowledgement:** a message is acked after its handler succeeds, so a crash mid-handler
-  means redelivery, not loss. Up to 10 messages are in flight per process (prefetch). A
-  message that isn't JSON or whose handler fails is logged and discarded; retries with
-  backoff and a dead-letter queue are planned.
+- **Queues:** on startup it asserts the `webhook.events` exchange and three durable queues:
+
+  | Queue                                | Role                                                                   |
+  | ------------------------------------ | ---------------------------------------------------------------------- |
+  | `ledger-worker.webhook-events`       | Bound to `webhook.#`; consumed. Dead-letters (nack) to the DLQ         |
+  | `ledger-worker.webhook-events.retry` | Not consumed. Each message waits its own TTL, then dead-letters back   |
+  | `ledger-worker.webhook-events.dlq`   | Not consumed. Messages that failed for good, for inspection and replay |
+
+  Each consuming service binds its own queue, so each gets every event; events published
+  while the worker is down wait in the queue.
+
+- **Postings:** each event is one ledger transaction with two postings that sum to zero
+  (signed `amount_minor`: positive is a debit). Every merchant has a `provider_clearing`
+  account (money the provider owes us) and a `merchant_payable` account (money we owe the
+  merchant) per currency, created on first use:
+
+  | Operation              | Debit (+)           | Credit (-)          |
+  | ---------------------- | ------------------- | ------------------- |
+  | `purchase`, `capture`  | `provider_clearing` | `merchant_payable`  |
+  | `refund`, `chargeback` | `merchant_payable`  | `provider_clearing` |
+
+  A balance is `SUM(amount_minor)` of an account's postings; nothing stores it. Events are
+  recorded as facts: a refund with no matching purchase is still recorded.
+
+- **Idempotency:** in the same database transaction as the postings, the worker inserts
+  `(consumer, message_id)` into `inbox_messages`. A redelivered message hits the primary key,
+  records nothing, and is acked (`ledger event already recorded`). `ledger_transactions` is
+  also unique on `(provider, event_id)`. Inbox rows are never deleted.
+- **Database guards** (migration `CreateLedger`): `ledger_transactions`, `ledger_postings`
+  and `inbox_messages` reject `UPDATE`, `DELETE` and `TRUNCATE` (append-only), and a deferred
+  constraint trigger rejects, at `COMMIT`, any transaction whose postings are fewer than two,
+  mix currencies, or don't sum to zero.
+- **Validation:** the body is checked against `WebhookEventMessage`; a message that isn't a
+  money-moving event (which webhook-api doesn't publish) is logged and acked.
+- **Failures:** a message is acked once recorded, so a crash means redelivery, not loss. Up
+  to 10 messages are in flight per process (prefetch). A transient failure (database down,
+  timeout) is republished to the retry queue with a delay of exponential backoff with full
+  jitter (1 s base, 60 s cap) and an `x-retry-attempt` header; after 5 attempts it goes to the
+  DLQ. Invalid messages and data errors (SQLSTATE classes 22, 23, 42) go straight to the DLQ.
+  DLQ messages carry `x-dead-letter-reason` (`not-retryable` or `retries-exhausted`) and
+  `x-last-error`. A message that isn't JSON is nacked and the queue dead-letters it to the DLQ.
+  Retry delays are per message, and RabbitMQ expires only the message at the head of a
+  queue, so a short delay can wait behind a longer one (at most 60 s).
+- **Changing queue arguments:** a queue's arguments are fixed when it's created; declaring
+  it with different ones fails (`PRECONDITION_FAILED`) and the worker doesn't start. Queues
+  created before the retry/DLQ setup must be deleted once (their messages are lost):
+  `docker exec payops-rabbitmq rabbitmqctl delete_queue ledger-worker.webhook-events`, or
+  `kubectl -n payops exec rabbitmq-0 -- rabbitmqctl delete_queue ledger-worker.webhook-events`.
+
+Integration tests (Compose infrastructure, migrations applied) cover the postings, duplicate
+and concurrent deliveries, the database guards, and the retry and DLQ paths:
+
+```bash
+pnpm migration:run ledger-worker
+pnpm test:integration ledger-worker
+```
 
 ### Database migrations (TypeORM)
 
 Each service owns its schema. Migrations live in `services/<name>/migrations/` and run from
 the CLI, never at app startup. They read the service's `.env`, so PostgreSQL must be running
-(`pnpm compose:infra up -d`). Both services have the tooling; ledger-worker has no migrations
-yet (its app doesn't use the database yet, so TypeORM is only a dev dependency there). In
+(`pnpm compose:infra up -d`). In
 Kubernetes the same command runs in a Job from the service's `migrate` image, where the
 settings come from the environment instead of `.env` (see Kubernetes above).
 
@@ -526,8 +570,8 @@ Every service also exposes `/healthz`, `/readyz` and `/metrics` (Prometheus), pr
   check whether dependencies are up; it answers `503` only when a restart is the fix (a
   RabbitMQ or Redis client gave up reconnecting, see below).
 - `GET /readyz` (readiness) checks, in parallel and with a 1.5 s timeout each, only the
-  dependencies the service registers: webhook-api checks Postgres (`SELECT 1`) and RabbitMQ,
-  ledger-worker checks RabbitMQ (Redis is checked with `PING` once a service uses it). All up:
+  dependencies the service registers: both services check Postgres (`SELECT 1`) and RabbitMQ
+  (Redis is checked with `PING` once a service uses it). All up:
   `200 {"status":"ok","checks":{"postgres":"up","rabbitmq":"up"}}`. Any down: `503` with
   `"status":"unavailable"` and the same `checks`. Failures are logged when a check goes down
   or recovers, not on every probe.
@@ -551,7 +595,7 @@ Every service also exposes `/healthz`, `/readyz` and `/metrics` (Prometheus), pr
 
 ```
 services/webhook-api/   Webhook ingestion API
-services/ledger-worker/ Queue consumer, ledger postings      (consumer logs events)
+services/ledger-worker/ Queue consumer, ledger postings
 apps/ops-console/       Ops console and Copilot UI           (planned)
 services/ai-copilot/    AI Copilot and MCP server            (planned)
 services/wallet/        Wallets and transfers                (planned)

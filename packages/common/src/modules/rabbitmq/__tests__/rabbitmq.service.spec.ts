@@ -20,6 +20,19 @@ class FakeChannel extends EventEmitter {
   close = jest.fn(() => Promise.resolve());
   ack = jest.fn();
   nack = jest.fn();
+  /** Confirm channel publish: the broker acks at once. */
+  publish = jest.fn(
+    (
+      _exchange: string,
+      _routingKey: string,
+      _content: Buffer,
+      _options: amqp.Options.Publish,
+      confirm: (err: unknown) => void,
+    ) => {
+      confirm(null);
+      return true;
+    },
+  );
   /** Delivery callback per queue, as given to consume(). */
   readonly onMessage = new Map<string, (msg: amqp.ConsumeMessage | null) => void>();
   consume = jest.fn((queue: string, cb: (msg: amqp.ConsumeMessage | null) => void) => {
@@ -71,7 +84,11 @@ const config = {
 const options = {
   exchanges: [{ name: 'webhook.events', type: 'topic' as const }],
   queues: [
-    { name: 'ledger.events', bindings: [{ exchange: 'webhook.events', pattern: 'webhook.#' }] },
+    {
+      name: 'ledger.events',
+      bindings: [{ exchange: 'webhook.events', pattern: 'webhook.#' }],
+      arguments: { 'x-dead-letter-exchange': '', 'x-dead-letter-routing-key': 'ledger.events.dlq' },
+    },
   ],
 };
 
@@ -259,6 +276,47 @@ describe('RabbitmqService reconnect', () => {
     );
     // No further attempts are scheduled.
     expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('declares queues with their arguments', async () => {
+    await start();
+    expect(conn(0).channel(0).assertQueue).toHaveBeenCalledWith('ledger.events', {
+      durable: true,
+      arguments: { 'x-dead-letter-exchange': '', 'x-dead-letter-routing-key': 'ledger.events.dlq' },
+    });
+  });
+
+  it('publishes a per-message expiration as whole milliseconds in a string', async () => {
+    const service = await start();
+    await service.publish(
+      '',
+      'ledger.events.retry',
+      { a: 1 },
+      {
+        messageId: 'acme:evt_1',
+        headers: { 'x-retry-attempt': 2 },
+        expirationMs: 1234.6,
+      },
+    );
+    expect(conn(0).channel(0).publish).toHaveBeenCalledWith(
+      '',
+      'ledger.events.retry',
+      expect.any(Buffer),
+      expect.objectContaining({
+        persistent: true,
+        messageId: 'acme:evt_1',
+        headers: { 'x-retry-attempt': 2 },
+        expiration: '1235',
+      }),
+      expect.any(Function),
+    );
+  });
+
+  it('publishes without an expiration unless one is given', async () => {
+    const service = await start();
+    await service.publish('webhook.events', 'webhook.acme.purchase', {});
+    const [, , , publishOptions] = conn(0).channel(0).publish.mock.calls[0] ?? [];
+    expect(publishOptions?.expiration).toBeUndefined();
   });
 
   it('fails publish immediately while disconnected', async () => {

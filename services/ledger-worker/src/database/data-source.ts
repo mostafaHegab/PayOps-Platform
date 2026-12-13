@@ -1,9 +1,8 @@
 /**
- * TypeORM DataSource for the migration CLI only. The ledger-worker app doesn't connect to
- * Postgres yet; when it does, it uses DatabaseModule (@payops/common) like webhook-api, and
- * the CLI finds the same entities by path: every `src/modules/<name>/entities/*.entity.ts`.
- * typeorm, pg, ts-node and dotenv are devDependencies until then: only the CLI (and the
- * migration image) needs them.
+ * TypeORM DataSource for the migration CLI only; the app connects through DatabaseModule
+ * (@payops/common), which picks up entities from each module's TypeOrmModule.forFeature.
+ * The CLI has no Nest modules, so it finds the same entities by path: every
+ * `src/modules/<name>/entities/*.entity.ts`.
  *
  * Commands run from services/ledger-worker/ and read its .env (copy it from .env.example).
  * From the repo root (scripts/migrate.mjs):

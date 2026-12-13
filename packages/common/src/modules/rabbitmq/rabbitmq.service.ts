@@ -169,6 +169,11 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
           contentType: 'application/json',
           messageId: options.messageId,
           headers: options.headers ?? {},
+          // AMQP carries the TTL as a string of milliseconds.
+          expiration:
+            options.expirationMs === undefined
+              ? undefined
+              : String(Math.max(0, Math.round(options.expirationMs))),
         },
         (err: unknown) => {
           clearTimeout(timer);
@@ -189,9 +194,10 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
    *
    * Acknowledgement: the message is acked after `handler` resolves, so a crash mid-handler
    * means redelivery, never loss (handlers must be idempotent). If the body isn't JSON or the
-   * handler rejects, the message is nacked without requeue and the error is logged; with no
-   * dead-letter exchange configured on the queue, the broker discards it. Retries and a DLQ
-   * are not implemented yet.
+   * handler rejects, the message is nacked without requeue and the error is logged: the broker
+   * dead-letters it if the queue has a dead-letter exchange (`arguments` in RabbitmqQueue),
+   * and discards it otherwise. Retrying with a delay is up to the handler (re-publish to a
+   * retry queue, then resolve).
    *
    * Call it after module init (e.g. in onApplicationBootstrap), when the connection is open.
    * @param queue Queue name.
@@ -265,7 +271,7 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
       for (const queue of this.options.queues ?? []) {
         // durable: the queue (and its persistent messages) survive a broker restart, so events
         // published while this service is down wait for it instead of being dropped.
-        await channel.assertQueue(queue.name, { durable: true });
+        await channel.assertQueue(queue.name, { durable: true, arguments: queue.arguments });
         for (const { exchange, pattern } of queue.bindings) {
           await channel.bindQueue(queue.name, exchange, pattern);
         }

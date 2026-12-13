@@ -17,7 +17,14 @@ export interface RabbitmqQueueBinding {
 export interface RabbitmqQueue {
   /** Durable queue name, owned by the consuming service (e.g. `ledger-worker.webhook-events`). */
   name: string;
+  /** Exchange bindings; empty for queues fed through the default exchange (retry, DLQ). */
   bindings: RabbitmqQueueBinding[];
+  /**
+   * Queue arguments, e.g. `x-dead-letter-exchange` / `x-dead-letter-routing-key`. Fixed at
+   * creation: asserting an existing queue with different arguments fails
+   * (PRECONDITION_FAILED), so changing them means deleting the queue first.
+   */
+  arguments?: Record<string, string | number>;
 }
 
 export interface RabbitmqModuleOptions {
@@ -47,13 +54,19 @@ export interface ConsumedMessage {
 export type MessageHandler = (message: ConsumedMessage) => Promise<void>;
 
 export interface PublishOptions {
-  /** AMQP message headers, e.g. `x-correlation-id`. */
-  headers?: Record<string, string>;
+  /** AMQP message headers, e.g. `x-correlation-id`, or a retry attempt count. */
+  headers?: Record<string, string | number>;
   /**
    * Stable id consumers deduplicate on (their inbox table). Must be the same on every
    * redelivery of the same business event, so derive it from business keys, not a random id.
    */
   messageId?: string;
+  /**
+   * Per-message time to live in ms. When it expires in a queue with a dead-letter exchange,
+   * the message is dead-lettered (how a retry queue delays redelivery). Only the message at
+   * the head of a queue is expired, so a long TTL there delays shorter ones behind it.
+   */
+  expirationMs?: number;
 }
 
 /** A consumer registered with consume(); kept so it can be re-subscribed after a reconnect. */

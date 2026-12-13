@@ -5,8 +5,8 @@
  * time; the randomness spreads out many clients (pods) that lost the same dependency, so
  * they don't all retry at the same moments and knock it over again.
  *
- * Shared by the RabbitMQ and Redis reconnects. Not exported from the package root: services
- * get it when one of them needs it (CLAUDE.md: move code to shared once a second user exists).
+ * Shared by the RabbitMQ and Redis reconnects, and exported for services (ledger-worker's
+ * message retries).
  *
  * @param attempt 0 for the first retry.
  * @param baseMs Ceiling of the first retry.
