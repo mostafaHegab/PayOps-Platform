@@ -88,6 +88,7 @@ export class WebhookEventsService {
         'e.currency',
         'e.merchantOrderId',
         'e.occurredAt',
+        'e.source',
         'e.receivedAt',
       ])
       .orderBy('e.receivedAt', 'DESC')
@@ -109,6 +110,9 @@ export class WebhookEventsService {
     }
     if (query.status !== undefined) {
       qb.andWhere('e.status = :status', { status: query.status });
+    }
+    if (query.source !== undefined) {
+      qb.andWhere('e.source = :source', { source: query.source });
     }
     if (query.receivedFrom !== undefined) {
       qb.andWhere('e.receivedAt >= :receivedFrom', { receivedFrom: new Date(query.receivedFrom) });
@@ -179,6 +183,7 @@ export class WebhookEventsService {
       currency: row.currency,
       merchantOrderId: row.merchantOrderId,
       occurredAt: row.occurredAt,
+      source: row.source,
       receivedAt: row.receivedAt,
     };
   }

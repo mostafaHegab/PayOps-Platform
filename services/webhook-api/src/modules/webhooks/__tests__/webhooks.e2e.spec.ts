@@ -97,7 +97,11 @@ describe('POST /webhooks/:provider (HTTP)', () => {
 
   beforeEach(() => {
     store.mockReset();
-    store.mockResolvedValue({ isDuplicate: false });
+    store.mockResolvedValue({
+      isDuplicate: false,
+      id: 'e5d1c3a0-0000-4000-8000-000000000001',
+      published: true,
+    });
   });
 
   afterAll(() => app.close());
@@ -224,7 +228,11 @@ describe('POST /webhooks/:provider with the signature check disabled (HTTP)', ()
 
   beforeEach(() => {
     store.mockReset();
-    store.mockResolvedValue({ isDuplicate: false });
+    store.mockResolvedValue({
+      isDuplicate: false,
+      id: 'e5d1c3a0-0000-4000-8000-000000000001',
+      published: true,
+    });
   });
 
   afterAll(() => app.close());

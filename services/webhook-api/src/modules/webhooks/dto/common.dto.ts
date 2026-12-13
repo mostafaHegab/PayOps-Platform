@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { WebhookOperation, WebhookStatus } from '../enums';
+import { WebhookEventSource, WebhookOperation, WebhookStatus } from '../enums';
 
 /**
  * A stored webhook event without its metadata: one row of the list, and the base of the
@@ -44,6 +44,13 @@ export class WebhookEventSummaryDto {
     description: 'From the provider, unsigned; informational only.',
   })
   occurredAt!: Date | null;
+
+  @ApiProperty({
+    enum: WebhookEventSource,
+    enumName: 'WebhookEventSource',
+    description: 'provider: a signed webhook; manual: created by operations staff.',
+  })
+  source!: WebhookEventSource;
 
   @ApiProperty({ type: String, format: 'date-time', description: 'When we stored it.' })
   receivedAt!: Date;

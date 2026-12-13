@@ -12,7 +12,7 @@ export const ApiGetWebhookEventDocs = (): MethodDecorator =>
   applyDecorators(
     ApiOperation({
       summary: 'Get one stored webhook event',
-      description: 'Internal: not routed by the Ingress; no authentication yet.',
+      description: 'For operations staff (ops host); no authentication yet.',
     }),
     ApiParam({ name: 'id', format: 'uuid', description: "The event's `id` (not `eventId`)." }),
     ApiOkResponse({ type: WebhookEventDetailDto }),

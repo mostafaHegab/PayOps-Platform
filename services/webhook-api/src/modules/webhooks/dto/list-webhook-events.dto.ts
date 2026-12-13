@@ -1,7 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { IsEnum, IsISO8601, IsInt, IsOptional, IsString, Length, Max, Min } from 'class-validator';
-import { WebhookOperation, WebhookStatus } from '../enums';
+import { WebhookEventSource, WebhookOperation, WebhookStatus } from '../enums';
 import { WebhookEventSummaryDto } from './common.dto';
 
 export const DEFAULT_PAGE_SIZE = 20;
@@ -60,6 +60,11 @@ export class ListWebhookEventsQueryDto {
   @IsOptional()
   @IsEnum(WebhookStatus)
   status?: WebhookStatus;
+
+  @ApiPropertyOptional({ enum: WebhookEventSource, enumName: 'WebhookEventSource' })
+  @IsOptional()
+  @IsEnum(WebhookEventSource)
+  source?: WebhookEventSource;
 
   @ApiPropertyOptional({
     format: 'date-time',

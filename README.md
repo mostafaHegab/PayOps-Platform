@@ -11,13 +11,13 @@ It is a learning project, built in phases over a 32-week roadmap. All data is sy
 
 **Phase 1: DevOps for Backend Engineers (weeks 1–5).** In progress.
 
-| Component                    | Path                      | Status                                                                                                  |
-| ---------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------- |
-| Webhook API (NestJS)         | `services/webhook-api/`   | Signed ingestion, deduplicated storage, RabbitMQ publishing, request timeouts, health, metrics, Swagger |
-| Ledger worker (NestJS)       | `services/ledger-worker/` | Records money-moving webhook events as double-entry postings; retry queue, DLQ, health, metrics         |
-| Ops console (React)          | `apps/ops-console/`       | Planned (Phase 2)                                                                                       |
-| AI Copilot (Python, FastAPI) | `services/ai-copilot/`    | Planned (Phase 3)                                                                                       |
-| Wallet service (NestJS)      | `services/wallet/`        | Planned (Phase 4)                                                                                       |
+| Component                    | Path                      | Status                                                                                            |
+| ---------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------- |
+| Webhook API (NestJS)         | `services/webhook-api/`   | Signed ingestion, deduplicated storage, RabbitMQ publishing; ops endpoints (list, create, replay) |
+| Ledger worker (NestJS)       | `services/ledger-worker/` | Records money-moving webhook events as double-entry postings; retry queue, DLQ, health, metrics   |
+| Ops console (React)          | `apps/ops-console/`       | Planned (Phase 2)                                                                                 |
+| AI Copilot (Python, FastAPI) | `services/ai-copilot/`    | Planned (Phase 3)                                                                                 |
+| Wallet service (NestJS)      | `services/wallet/`        | Planned (Phase 4)                                                                                 |
 
 ## Tech stack
 
@@ -446,27 +446,41 @@ Both use a HorizontalPodAutoscaler, which needs metrics-server (step 3 above).
   `APP_ENV=local`, and logs a warning at startup and on every skipped check. A running
   Compose container reads `.env` only when it's created: recreate it after changing the value.
 
-### Reading stored events (internal)
+### Operations endpoints
 
-Operations staff read stored events from two endpoints. They're under `/webhook-events`, not
-`/webhooks`, so the Ingress (which routes only `/webhooks/*`) doesn't expose them: there is no
-authentication yet, and they return merchant payment data. Reach them with
-`kubectl port-forward` (or locally on port 3000). Add authentication before exposing them.
+For operations staff, served on the ops host (`ops.payops.local`, see Kubernetes above), never
+on the providers' host. **No authentication yet**: add it before exposing the ops host beyond a
+local cluster.
 
-| Endpoint                  | Returns                                                                    |
-| ------------------------- | -------------------------------------------------------------------------- |
-| `GET /webhook-events`     | `200 {"items":[...],"nextCursor":"..."}`, newest first, without `metadata` |
-| `GET /webhook-events/:id` | `200` one event with `metadata`; `404` unknown id; `400` id not a UUID     |
+| Endpoint                          | Does                                                                                     |
+| --------------------------------- | ---------------------------------------------------------------------------------------- |
+| `GET /webhook-events`             | `200 {"items":[...],"nextCursor":"..."}`, newest first, without `metadata`               |
+| `GET /webhook-events/:id`         | `200` one event with `metadata`; `404` unknown id; `400` id not a UUID                   |
+| `POST /webhook-events`            | Creates an event the provider never delivered: `201 {"id","published"}`; `409` if stored |
+| `POST /webhook-events/:id/replay` | Publishes a stored event again: `202 {"messageId"}`; `404`; `422` if it moves no money   |
 
 - **Filters** (optional, combined with AND): `provider`, `merchantId`, `transactionId`,
-  `operation`, `status`, `receivedFrom` (inclusive) and `receivedTo` (exclusive), as ISO 8601
-  times. `limit` is 1 to 100 (default 20). Invalid values answer `400`.
+  `operation`, `status`, `source` (`provider` or `manual`), `receivedFrom` (inclusive) and
+  `receivedTo` (exclusive), as ISO 8601 times. `limit` is 1 to 100 (default 20). Invalid
+  values answer `400`.
 - **Cursor pagination:** pass `nextCursor` back as `cursor` (with the same filters) until it
   is `null`. Pages are ordered by `(received_at, id)` descending and continue after the
   last row of the previous page (keyset pagination, served by the index on those two
   columns), so events arriving meanwhile don't shift pages, and deep pages cost the same as
   the first. There's no total count or page number. A cursor that points at no event
   answers `400`.
+- **Creating a missing event** (`POST /webhook-events`): for an event the provider shows in
+  its dashboard but never sent. The body has the webhook's fields in camelCase plus
+  `provider` (letters, digits, `_` and `-`: it becomes a routing-key segment), and no
+  signature. It's stored with `source: "manual"` through the same code as a webhook, so it's
+  deduplicated on `(provider, eventId)`: `409` with the existing `id` if it's already stored,
+  and if the provider delivers it later, that webhook is a duplicate. Published only if it
+  moves money.
+- **Replay** (`POST /webhook-events/:id/replay`): publishes the stored event again with its
+  original message id `<provider>:<event_id>` and an `x-replayed: true` header. A consumer
+  that already processed it finds the id in its inbox and does nothing, so replaying is safe
+  to repeat; it's for events whose processing was lost. Writes nothing, so it needs no lock.
+  Events that move no money were never published: `422`.
 
 Integration tests run against the Compose infrastructure (migrations applied):
 

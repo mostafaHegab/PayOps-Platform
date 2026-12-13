@@ -7,7 +7,7 @@ import {
   PrimaryGeneratedColumn,
   Unique,
 } from 'typeorm';
-import type { WebhookOperation, WebhookStatus } from '../enums';
+import { WebhookEventSource, type WebhookOperation, type WebhookStatus } from '../enums';
 
 /**
  * One row per unique (provider, event_id). The unique constraint makes duplicate-detection
@@ -38,6 +38,7 @@ import type { WebhookOperation, WebhookStatus } from '../enums';
 )
 @Check('chk_webhook_events_status', `"status" IN ('pending','succeeded','failed')`)
 @Check('chk_webhook_events_amount_minor', `"amount_minor" >= 0`)
+@Check('chk_webhook_events_source', `"source" IN ('provider','manual')`)
 export class WebhookEventEntity {
   @PrimaryGeneratedColumn('uuid')
   id!: string;
@@ -88,6 +89,10 @@ export class WebhookEventEntity {
   // `object`, not Record<string, unknown>: TypeORM's insert typing (QueryDeepPartialEntity)
   // recurses into the value type and can't handle `unknown`.
   metadata!: object | null;
+
+  /** provider: a signed webhook; manual: created by operations staff (POST /webhook-events). */
+  @Column({ type: 'varchar', length: 16, default: WebhookEventSource.Provider })
+  source!: WebhookEventSource;
 
   /** Filled by the database on INSERT; never set by application code. */
   @CreateDateColumn({ name: 'received_at', type: 'timestamptz' })

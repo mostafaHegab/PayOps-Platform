@@ -7,8 +7,8 @@ import { WebhooksController } from './webhooks.controller';
 import { WebhooksService } from './webhooks.service';
 
 // RabbitmqService comes from the global RabbitmqModule registered in AppModule.
-// Two controllers: WebhooksController ingests (public), WebhookEventsController reads
-// (internal).
+// Two controllers: WebhooksController ingests provider webhooks (providers' host);
+// WebhookEventsController serves operations staff (ops host).
 @Module({
   imports: [TypeOrmModule.forFeature([WebhookEventEntity])],
   controllers: [WebhooksController, WebhookEventsController],

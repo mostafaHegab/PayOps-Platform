@@ -9,7 +9,7 @@ export const ApiListWebhookEventsDocs = (): MethodDecorator =>
       description:
         'Newest first, cursor-paginated: pass `nextCursor` back as `cursor` until it is null. ' +
         'Pages stay consistent while new events arrive (no skipped or repeated rows). ' +
-        'Internal: not routed by the Ingress; no authentication yet.',
+        'For operations staff (ops host); no authentication yet.',
     }),
     ApiOkResponse({ type: ListWebhookEventsResponseDto }),
     ApiBadRequestResponse({ description: 'Invalid filter, limit or cursor.' }),
