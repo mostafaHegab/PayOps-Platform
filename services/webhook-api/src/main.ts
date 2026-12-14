@@ -1,9 +1,9 @@
-import { join } from 'node:path';
 import { NestFactory } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Logger } from 'nestjs-pino';
 import { AppModule } from './app.module';
+import { swaggerOptions } from './swagger.options';
 import {
   type AppEnv,
   SWAGGER_PATH,
@@ -11,7 +11,6 @@ import {
   applyHttpServerTimeouts,
   isSwaggerEnabled,
   readHttpServerTimeouts,
-  readPackageVersion,
   setupSwagger,
 } from '@payops/common';
 
@@ -34,16 +33,7 @@ async function bootstrap(): Promise<void> {
   const appEnv = config.getOrThrow<AppEnv>('APP_ENV');
   const docsEnabled = isSwaggerEnabled(appEnv);
   if (docsEnabled) {
-    setupSwagger(app, {
-      title: 'PayOps Webhook API',
-      description: 'Ingests payment-provider webhooks and hands them to the ledger pipeline.',
-      // __dirname is dist/ at runtime; package.json sits one level up.
-      version: readPackageVersion(join(__dirname, '..')),
-      tags: [
-        ['webhooks', 'Inbound payment-provider events'],
-        ['webhook-events', 'Stored webhook events, for operations staff (internal)'],
-      ],
-    });
+    setupSwagger(app, swaggerOptions());
   }
 
   // Set before listen() so every connection gets them.
