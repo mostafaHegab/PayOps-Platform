@@ -22,8 +22,6 @@ export function SiteHeader() {
           <span className={styles.name}>
             PayOps <span className={styles.product}>Ops Console</span>
           </span>
-          {/* The console's screens are still being built; say so up front. */}
-          <span className={styles.badge}>Preview</span>
         </a>
         <div className={styles.actions}>
           <nav aria-label="Page sections">

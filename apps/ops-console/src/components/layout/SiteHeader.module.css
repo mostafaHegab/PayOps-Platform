@@ -50,15 +50,6 @@
   color: var(--color-text);
 }
 
-.badge {
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--color-warning-soft);
-  color: var(--color-warning);
-  font-size: 12px;
-  font-weight: 600;
-}
-
 .actions {
   display: flex;
   align-items: center;
@@ -112,8 +103,7 @@
 
 /* Phones: logo, "PayOps" and the button only, so the bar stays on one line. */
 @media (max-width: 480px) {
-  .product,
-  .badge {
+  .product {
     display: none;
   }
 }
