@@ -15,7 +15,7 @@ It is a learning project, built in phases over a 32-week roadmap. All data is sy
 | ---------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------- |
 | Webhook API (NestJS)         | `services/webhook-api/`   | Signed ingestion, deduplicated storage, RabbitMQ publishing; ops endpoints (list, create, replay) |
 | Ledger worker (NestJS)       | `services/ledger-worker/` | Double-entry postings, retry queue, DLQ; ops endpoints (transactions, balances, dead letters)     |
-| Ops console (React)          | `apps/ops-console/`       | Vite + React scaffold (template page) behind nginx, proxying `/api`; screens planned (Phase 2)    |
+| Ops console (React)          | `apps/ops-console/`       | Static landing page (Vite + React) behind nginx, proxying `/api`; screens planned (Phase 2)       |
 | AI Copilot (Python, FastAPI) | `services/ai-copilot/`    | Planned (Phase 3)                                                                                 |
 | Wallet service (NestJS)      | `services/wallet/`        | Planned (Phase 4)                                                                                 |
 
@@ -792,7 +792,7 @@ Every service also exposes `/healthz`, `/readyz` and `/metrics` (Prometheus), pr
 ```
 services/webhook-api/   Webhook ingestion API
 services/ledger-worker/ Queue consumer, ledger postings
-apps/ops-console/       Ops console and Copilot UI (Vite + React; scaffold only)
+apps/ops-console/       Ops console and Copilot UI (Vite + React; landing page only)
 services/ai-copilot/    AI Copilot and MCP server            (planned)
 services/wallet/        Wallets and transfers                (planned)
 evals/                  Golden datasets and eval runner      (planned)
