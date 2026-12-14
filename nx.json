@@ -50,7 +50,7 @@
       "dependsOn": ["build"],
       "continuous": true
     },
-    "start:dev": {
+    "dev": {
       "continuous": true
     }
   },

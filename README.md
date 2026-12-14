@@ -39,7 +39,7 @@ cp services/ledger-worker/.env.example services/ledger-worker/.env
 pnpm compose:infra up -d   # infrastructure only (see Compose below)
 pnpm migration:run webhook-api   # create/update webhook-api's tables
 pnpm migration:run ledger-worker # and the ledger's
-pnpm start:dev                     # or one service: pnpm start:dev webhook-api
+pnpm dev                         # or one service: pnpm dev webhook-api
 ```
 
 Each service validates its settings at startup and refuses to start if one is missing or
@@ -66,7 +66,7 @@ Run from the repository root. Project names are plain arguments (the `@payops/` 
 optional); with no names, the command runs for every project.
 
 ```bash
-pnpm start:dev [project...]   # watch mode
+pnpm dev [project...]         # watch mode
 pnpm start [project...]       # build, then run from dist
 pnpm build [project...]
 pnpm lint [project...]
@@ -97,7 +97,7 @@ generate its client types from them. Run it after changing a controller, DTO or 
 decorator, and commit the result.
 
 Services load shared packages (`packages/*`) from their compiled `dist/`. Nx builds them
-before `build`, `lint` and `test`; `start:dev` builds them once at startup, so restart it after
+before `build`, `lint` and `test`; `pnpm dev` builds them once at startup, so restart it after
 changing a package.
 
 ## Docker
@@ -108,7 +108,7 @@ Each service has a multi-stage `Dockerfile` with three targets, all running as t
 | Target              | Equivalent of              | What it runs                                                                     |
 | ------------------- | -------------------------- | -------------------------------------------------------------------------------- |
 | `runtime` (default) | `pnpm start`               | Compiled `dist/` with production dependencies only                               |
-| `dev`               | `pnpm start:dev`           | `nest start --watch` with all dependencies; reloads on `src/` edits              |
+| `dev`               | `pnpm dev`                 | `nest start --watch` with all dependencies; reloads on `src/` edits              |
 | `migrate`           | `pnpm migration:run <app>` | The TypeORM CLI on the service's `migrations/`; exits when done (Kubernetes Job) |
 
 Run every command below from the repository root: services include the shared
@@ -130,12 +130,12 @@ docker run --rm -p 3001:3001 \
 
 The image sets `NODE_ENV=production`. `APP_ENV` defaults to `local`; set it for each deployment.
 
-### `start:dev`: watch mode
+### `dev`: watch mode
 
 Mount two things from your machine, both read-only:
 
 - the service's `src/`, so edits trigger a rebuild and restart inside the container;
-- the service's `.env`, so the container uses the same settings as `pnpm start:dev`. Create it
+- the service's `.env`, so the container uses the same settings as `pnpm dev`. Create it
   first from `.env.example` (see [Getting started](#getting-started)).
 
 ```bash

@@ -84,7 +84,7 @@ pnpm compose:dev up --build --watch             # everything, apps in watch mode
 pnpm compose down                               # stop; named volumes (data) are kept
 pnpm compose down -v                            # stop and delete the data volumes
 # bare `pnpm compose up` starts nothing — at least one profile must be active
-pnpm start:dev                # all services in watch mode
+pnpm dev                      # all services in watch mode
 pnpm start                    # build, then run all services from dist
 pnpm build                    # nx run-many -t build
 pnpm lint                     # nx run-many -t lint
@@ -97,18 +97,18 @@ pnpm nx affected -t lint typecheck test # only projects changed vs dev (nx.json 
 # `nx affected -t lint typecheck test` for the commits being pushed. Bypass once: git push --no-verify
 # CI (.github/workflows/ci.yml): nx affected -t lint / typecheck / test / openapi (fails if a committed openapi.json is stale) on pull requests into dev/staging/pre-prod/main (base = PR target)
 
-# start/start:dev/build/lint/typecheck/test/test:integration/openapi take project names as plain args
+# start/dev/build/lint/typecheck/test/test:integration/openapi take project names as plain args
 # (scripts/nx-run.mjs). The @payops/ scope is optional; unknown names fail; flags pass to Nx.
 pnpm test webhook-api
 pnpm lint webhook-api ledger-worker
-pnpm start:dev webhook-api
+pnpm dev webhook-api
 # Services import packages/* from their dist/. Nx builds them before build/lint/test;
-# start:dev builds them once at startup, so restart it after changing a package.
+# `pnpm dev` builds them once at startup, so restart it after changing a package.
 uv run pytest                 # AI service tests (from services/ai-copilot)
 uv run ruff check . && uv run mypy .
 # Docker images: build from the repo root (services include packages/common)
 docker build -f services/webhook-api/Dockerfile -t payops/webhook-api .                # start (production)
-docker build --target dev -f services/webhook-api/Dockerfile -t payops/webhook-api:dev . # start:dev (mount src/, see README)
+docker build --target dev -f services/webhook-api/Dockerfile -t payops/webhook-api:dev . # pnpm dev (mount src/, see README)
 # Kubernetes (Helm; minikube = the local environment): setup steps in README "Kubernetes"
 docker build --target migrate -f services/webhook-api/Dockerfile -t payops/webhook-api-migrate:local . # migration image (pnpm migration:run)
 pnpm k8s:deploy --env local --context minikube --restart   # payops-infra (local only), then payops: migration hooks (waits), then apps; needs the payops-secrets Secret

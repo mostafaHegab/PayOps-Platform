@@ -6,7 +6,7 @@
  *   pnpm migration:run webhook-api
  *   pnpm test:integration webhook-api
  *
- * Settings come from services/webhook-api/.env, like `pnpm start:dev`. Each run uses its own
+ * Settings come from services/webhook-api/.env, like `pnpm dev`. Each run uses its own
  * provider name, so tests never see each other's rows or messages; the rows are deleted
  * at the end.
  */

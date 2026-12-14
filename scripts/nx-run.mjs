@@ -7,7 +7,7 @@
 //
 // Unlike `nx run-many -p <typo>` (which runs nothing and exits 0), an unknown name fails.
 //
-// Long-running targets (start, start:dev) bypass Nx and run through `pnpm --filter`:
+// Long-running targets (start, dev) bypass Nx and run through `pnpm --filter`:
 // Nx runs tasks in its own pseudo-terminal, so Ctrl+C never reaches them, and on Windows
 // killing Nx's direct child leaves `nest start --watch` and the app orphaned on the port.
 // Under pnpm every process shares this console and receives Ctrl+C itself.
@@ -26,7 +26,7 @@ if (!target) {
   process.exit(2);
 }
 
-const LONG_RUNNING = new Set(['start', 'start:dev']);
+const LONG_RUNNING = new Set(['start', 'dev']);
 
 const names = rest.filter((arg) => !arg.startsWith('-'));
 const flags = rest.filter((arg) => arg.startsWith('-'));
@@ -59,10 +59,10 @@ if (LONG_RUNNING.has(target)) {
 }
 
 function runLongRunning() {
-  if (target === 'start:dev') {
+  if (target === 'dev') {
     // Services load shared packages (packages/*, tagged "lib") from their dist/, and nest's
     // watcher doesn't build them. Build them once up front (cached by Nx). Changes to a
-    // package while start:dev runs need a restart.
+    // package while `pnpm dev` runs need a restart.
     const build = ['run-many', '-t', 'build', '--projects', 'tag:lib'];
     const { status } = spawnSync(process.execPath, [nxBin, ...build], { stdio: 'inherit' });
     if (status !== 0) process.exit(status ?? 1);

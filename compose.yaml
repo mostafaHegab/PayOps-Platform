@@ -36,7 +36,7 @@ services:
     image: payops/webhook-api:local
     profiles: [app, webhook-api]
     container_name: payops-webhook-api
-    # Same settings file as `pnpm start:dev` (copy it from .env.example first).
+    # Same settings file as `pnpm dev` (copy it from .env.example first).
     env_file:
       - path: services/webhook-api/.env
         required: true

@@ -1,6 +1,6 @@
 # Build context is the repo root (services import packages/*). Keep it small and free of
 # secrets and host-specific files: everything is installed and built inside the image.
-# Only what `pnpm install`, `nest build`, `pnpm start:dev` and `pnpm migration:run` need is
+# Only what `pnpm install`, `nest build`, `pnpm dev` and `pnpm migration:run` need is
 # sent: the workspace manifests (package.json, pnpm-*.yaml, nx.json, tsconfig*.json),
 # scripts/nx-run.mjs, scripts/migrate.mjs and each project's src/, migrations/ and build config.
 
@@ -59,7 +59,7 @@ eslint.config.mjs
 infra
 .github
 
-# ---- Repo scripts: keep only what images run (start:dev, migration:run) --------------
+# ---- Repo scripts: keep only what images run (dev, migration:run) ---------------------
 scripts/*
 !scripts/nx-run.mjs
 # The migrate image runs `pnpm migration:run <app>`, which is this script.

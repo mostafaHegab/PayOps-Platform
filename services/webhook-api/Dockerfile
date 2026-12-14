@@ -39,8 +39,8 @@ EXPOSE 3000
 # (see README). The app runs from that directory and reads .env exactly as it does outside
 # Docker. The file is never copied into the image (.dockerignore excludes it). Real
 # environment variables (ENV above, docker run -e) take precedence over the file.
-# The repo's own start:dev: builds packages/common, then runs `nest start --watch`.
-CMD ["pnpm", "start:dev", "webhook-api"]
+# The repo's own `pnpm dev`: builds packages/common, then runs `nest start --watch`.
+CMD ["pnpm", "dev", "webhook-api"]
 
 # ---- build: install, compile, then extract only what the service needs ----------------
 FROM base AS build
