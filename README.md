@@ -15,7 +15,7 @@ It is a learning project, built in phases over a 32-week roadmap. All data is sy
 | ---------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------- |
 | Webhook API (NestJS)         | `services/webhook-api/`   | Signed ingestion, deduplicated storage, RabbitMQ publishing; ops endpoints (list, create, replay) |
 | Ledger worker (NestJS)       | `services/ledger-worker/` | Double-entry postings, retry queue, DLQ; ops endpoints (transactions, balances, dead letters)     |
-| Ops console (React)          | `apps/ops-console/`       | Planned (Phase 2)                                                                                 |
+| Ops console (React)          | `apps/ops-console/`       | Vite + React + TypeScript scaffold (template page only); screens planned (Phase 2)                |
 | AI Copilot (Python, FastAPI) | `services/ai-copilot/`    | Planned (Phase 3)                                                                                 |
 | Wallet service (NestJS)      | `services/wallet/`        | Planned (Phase 4)                                                                                 |
 
@@ -56,6 +56,7 @@ copy the connection block from `.env.example`.
 | ------------- | ------------------------------------------------- |
 | Webhook API   | `http://localhost:3000`                           |
 | Ledger worker | `http://localhost:3001` (probes and metrics only) |
+| Ops console   | `http://localhost:5173` (`pnpm dev ops-console`)  |
 
 Swagger UI is at `/docs` on each service when `APP_ENV` is `local`, `development` or `staging`.
 The same specs are committed as `services/<service>/openapi.json` (see `pnpm openapi` below).
@@ -733,8 +734,7 @@ Every service also exposes `/healthz`, `/readyz` and `/metrics` (Prometheus), pr
 ```
 services/webhook-api/   Webhook ingestion API
 services/ledger-worker/ Queue consumer, ledger postings
-apps/                   Frontend apps (empty for now)
-apps/ops-console/       Ops console and Copilot UI           (planned)
+apps/ops-console/       Ops console and Copilot UI (Vite + React; scaffold only)
 services/ai-copilot/    AI Copilot and MCP server            (planned)
 services/wallet/        Wallets and transfers                (planned)
 evals/                  Golden datasets and eval runner      (planned)
