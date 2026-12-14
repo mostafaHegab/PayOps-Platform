@@ -752,7 +752,8 @@ scripts/                Monorepo tooling, seed data, load tests
 - Promotions go `dev` → `staging` → `pre-prod` → `main` with merge commits.
 - All of these branches are protected by repository rulesets (Settings → Rules → Rulesets):
   no deletion or force-push, changes only through a pull request with one approval, and the
-  three CI checks (`check (lint)`, `check (typecheck)`, `check (test)`) must pass, reported
+  four CI checks (`check (lint)`, `check (typecheck)`, `check (test)`, `check (openapi)`)
+  must pass, reported
   by GitHub Actions, on a branch that is up to date with its target. A pull request can't
   merge while a check fails or is missing.
 - Repository admins can bypass the rulesets (merge without the approval or the checks, or
