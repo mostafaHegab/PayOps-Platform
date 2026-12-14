@@ -1,0 +1,981 @@
+{
+  "openapi": "3.0.0",
+  "paths": {
+    "/healthz": {
+      "get": {
+        "description": "The process is up and working. Does not check whether dependencies are up; fails only when a restart is the fix (e.g. RabbitMQ reconnecting gave up).",
+        "operationId": "HealthController_healthz",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthStatusDto"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Restart needed."
+          }
+        },
+        "summary": "Liveness probe",
+        "tags": [
+          "health"
+        ]
+      }
+    },
+    "/readyz": {
+      "get": {
+        "description": "The service can accept traffic: every dependency it uses (Postgres, Redis, RabbitMQ) answered within its timeout. Only dependencies the service registers are checked.",
+        "operationId": "HealthController_readyz",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadyzResponseDto"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "At least one dependency is down; `checks` says which.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadyzResponseDto"
+                },
+                "example": {
+                  "status": "unavailable",
+                  "checks": {
+                    "postgres": "down",
+                    "rabbitmq": "up"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "Readiness probe",
+        "tags": [
+          "health"
+        ]
+      }
+    },
+    "/metrics": {
+      "get": {
+        "description": "Scraped by Prometheus, not meant for API clients. Returns the Prometheus text exposition format: process and Node.js runtime metrics (CPU, memory, event-loop lag, GC). Service-level metrics (request rates, latencies) will be added here.",
+        "operationId": "MetricsController_metrics",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Metrics in Prometheus text exposition format (version 0.0.4).",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string",
+                  "example": "# HELP process_cpu_user_seconds_total Total user CPU time spent in seconds.\n# TYPE process_cpu_user_seconds_total counter\nprocess_cpu_user_seconds_total 0.84\n# HELP nodejs_eventloop_lag_seconds Lag of event loop in seconds.\n# TYPE nodejs_eventloop_lag_seconds gauge\nnodejs_eventloop_lag_seconds 0.0021\n# HELP nodejs_heap_size_used_bytes Process heap size used from Node.js in bytes.\n# TYPE nodejs_heap_size_used_bytes gauge\nnodejs_heap_size_used_bytes 41234567"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Prometheus metrics",
+        "tags": [
+          "metrics"
+        ]
+      }
+    },
+    "/webhooks/{provider}": {
+      "post": {
+        "description": "Accepts a signed payment event for asynchronous processing. Delivery is at-least-once; retries reuse `event_id`. Signature scheme: `docs/adr/0001-webhook-signature-scheme.md`.",
+        "operationId": "WebhooksController_receive",
+        "parameters": [
+          {
+            "name": "provider",
+            "required": true,
+            "in": "path",
+            "description": "Payment provider identifier",
+            "schema": {
+              "example": "mockpay",
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Payment-Signature",
+            "in": "header",
+            "description": "Hex HMAC-SHA256 of \"merchant_id:transaction_id:operation:status:amount_minor:currency:merchant_order_id:event_id\". Signed values may not contain \":\".",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "a7132561eec7df82efd1ee8c92512a2ad103d7ce47f7fe04b463a2161d8cf9ae"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReceiveWebhookDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Event already processed (duplicate event_id for this provider). Not re-published.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiveWebhookResponseDto"
+                },
+                "example": {
+                  "status": "duplicate"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "New event: stored and published.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiveWebhookResponseDto"
+                },
+                "example": {
+                  "status": "accepted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Signature valid, but the body failed validation."
+          },
+          "401": {
+            "description": "Missing, malformed or wrong signature (the same response for every case)."
+          },
+          "503": {
+            "description": "Processing exceeded the server time limit (HANDLER_TIMEOUT_MS). Retry later."
+          }
+        },
+        "summary": "Receive a provider webhook",
+        "tags": [
+          "webhooks"
+        ]
+      }
+    },
+    "/webhook-events": {
+      "get": {
+        "description": "Newest first, cursor-paginated: pass `nextCursor` back as `cursor` until it is null. Pages stay consistent while new events arrive (no skipped or repeated rows). For operations staff (ops host); no authentication yet.",
+        "operationId": "WebhookEventsController_list",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "description": "Page size.",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "`nextCursor` from the previous page. Omit for the first (newest) page.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "provider",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "mockpay",
+              "type": "string"
+            }
+          },
+          {
+            "name": "merchantId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "mrc_1001",
+              "type": "string"
+            }
+          },
+          {
+            "name": "transactionId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "txn_8842100391",
+              "type": "string"
+            }
+          },
+          {
+            "name": "operation",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/WebhookOperation"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/WebhookStatus"
+            }
+          },
+          {
+            "name": "source",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/WebhookEventSource"
+            }
+          },
+          {
+            "name": "receivedFrom",
+            "required": false,
+            "in": "query",
+            "description": "Received at or after this time (inclusive).",
+            "schema": {
+              "format": "date-time",
+              "example": "2026-12-01T00:00:00Z",
+              "type": "string"
+            }
+          },
+          {
+            "name": "receivedTo",
+            "required": false,
+            "in": "query",
+            "description": "Received before this time (exclusive).",
+            "schema": {
+              "format": "date-time",
+              "example": "2026-12-02T00:00:00Z",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListWebhookEventsResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid filter, limit or cursor."
+          }
+        },
+        "summary": "List stored webhook events",
+        "tags": [
+          "webhook-events"
+        ]
+      },
+      "post": {
+        "description": "For operations staff, from the provider's dashboard. Stored with source `manual` and deduplicated on (provider, eventId) like a webhook, so if the provider delivers it later, that webhook is a duplicate. Published for the ledger if it moves money. No authentication yet.",
+        "operationId": "WebhookEventsController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateWebhookEventDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateWebhookEventResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body failed validation."
+          },
+          "409": {
+            "description": "Already stored; `id` is the existing event.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "example": {
+                    "statusCode": 409,
+                    "message": "An event with this provider and eventId is already stored",
+                    "id": "3f0c2a8e-7b1d-4c55-9a51-0f6f1f7c2d10"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "Create an event the provider never delivered",
+        "tags": [
+          "webhook-events"
+        ]
+      }
+    },
+    "/webhook-events/{id}": {
+      "get": {
+        "description": "For operations staff (ops host); no authentication yet.",
+        "operationId": "WebhookEventsController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "The event's `id` (not `eventId`).",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookEventDetailDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`id` is not a UUID."
+          },
+          "404": {
+            "description": "No event with this id."
+          }
+        },
+        "summary": "Get one stored webhook event",
+        "tags": [
+          "webhook-events"
+        ]
+      }
+    },
+    "/webhook-events/{id}/replay": {
+      "post": {
+        "description": "For an event whose processing was lost or failed. The copy keeps the original message id, so consumers that already processed it skip it: replaying is safe to repeat. No authentication yet.",
+        "operationId": "WebhookEventsController_replay",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "The event's `id` (not `eventId`).",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplayWebhookEventResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`id` is not a UUID."
+          },
+          "404": {
+            "description": "No event with this id."
+          },
+          "422": {
+            "description": "The event moves no money, so it was never published and nothing consumes it."
+          }
+        },
+        "summary": "Publish a stored event again",
+        "tags": [
+          "webhook-events"
+        ]
+      }
+    }
+  },
+  "info": {
+    "title": "PayOps Webhook API",
+    "description": "Ingests payment-provider webhooks and hands them to the ledger pipeline.",
+    "version": "0.1.0",
+    "contact": {}
+  },
+  "tags": [
+    {
+      "name": "webhooks",
+      "description": "Inbound payment-provider events"
+    },
+    {
+      "name": "webhook-events",
+      "description": "Stored webhook events, for operations staff (internal)"
+    },
+    {
+      "name": "health",
+      "description": "Liveness and readiness probes"
+    },
+    {
+      "name": "metrics",
+      "description": "Prometheus scrape endpoint"
+    }
+  ],
+  "servers": [],
+  "components": {
+    "schemas": {
+      "HealthStatusDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok"
+            ],
+            "example": "ok"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "ReadinessStatus": {
+        "type": "string",
+        "enum": [
+          "ok",
+          "unavailable"
+        ]
+      },
+      "DependencyStatus": {
+        "type": "string",
+        "enum": [
+          "up",
+          "down"
+        ]
+      },
+      "ReadyzChecksDto": {
+        "type": "object",
+        "properties": {
+          "postgres": {
+            "example": "up",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DependencyStatus"
+              }
+            ]
+          },
+          "redis": {
+            "example": "up",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DependencyStatus"
+              }
+            ]
+          },
+          "rabbitmq": {
+            "example": "up",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DependencyStatus"
+              }
+            ]
+          }
+        }
+      },
+      "ReadyzResponseDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "example": "ok",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ReadinessStatus"
+              }
+            ]
+          },
+          "checks": {
+            "$ref": "#/components/schemas/ReadyzChecksDto"
+          }
+        },
+        "required": [
+          "status",
+          "checks"
+        ]
+      },
+      "ReceiveWebhookDto": {
+        "type": "object",
+        "properties": {
+          "merchant_id": {
+            "type": "string",
+            "description": "Signed.",
+            "example": "mrc_1001"
+          },
+          "transaction_id": {
+            "type": "string",
+            "description": "Signed. Provider's transaction reference.",
+            "example": "txn_8842100391"
+          },
+          "operation": {
+            "type": "string",
+            "description": "Signed.",
+            "enum": [
+              "purchase",
+              "authorize",
+              "capture",
+              "refund",
+              "void",
+              "chargeback"
+            ],
+            "example": "purchase"
+          },
+          "status": {
+            "type": "string",
+            "description": "Signed.",
+            "enum": [
+              "pending",
+              "succeeded",
+              "failed"
+            ],
+            "example": "succeeded"
+          },
+          "amount_minor": {
+            "type": "number",
+            "description": "Signed. Amount in minor units of `currency` (cents for USD). Never a decimal.",
+            "example": 15000
+          },
+          "currency": {
+            "type": "string",
+            "description": "Signed. Only USD is supported.",
+            "enum": [
+              "USD"
+            ],
+            "example": "USD"
+          },
+          "merchant_order_id": {
+            "type": "string",
+            "description": "Signed. The merchant's own order reference.",
+            "example": "ORD-2026-000123"
+          },
+          "event_id": {
+            "type": "string",
+            "description": "Signed. Unique per event; retries reuse it. Deduplication key.",
+            "example": "evt_01JF3Z8Q2M7X"
+          },
+          "occurred_at": {
+            "type": "string",
+            "description": "NOT signed, informational only. When the status change happened (ISO 8601).",
+            "example": "2026-12-05T10:15:30Z"
+          },
+          "metadata": {
+            "type": "object",
+            "description": "NOT signed, informational only. Anything else the provider sends.",
+            "additionalProperties": true,
+            "example": {
+              "card_brand": "visa"
+            }
+          }
+        },
+        "required": [
+          "merchant_id",
+          "transaction_id",
+          "operation",
+          "status",
+          "amount_minor",
+          "currency",
+          "merchant_order_id",
+          "event_id"
+        ]
+      },
+      "WebhookReceiptStatus": {
+        "type": "string",
+        "enum": [
+          "accepted",
+          "duplicate"
+        ]
+      },
+      "ReceiveWebhookResponseDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "example": "accepted",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WebhookReceiptStatus"
+              }
+            ]
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "WebhookOperation": {
+        "type": "string",
+        "enum": [
+          "purchase",
+          "authorize",
+          "capture",
+          "refund",
+          "void",
+          "chargeback"
+        ]
+      },
+      "WebhookStatus": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "succeeded",
+          "failed"
+        ]
+      },
+      "WebhookEventSource": {
+        "type": "string",
+        "enum": [
+          "provider",
+          "manual"
+        ]
+      },
+      "WebhookEventSummaryDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "example": "3f0c2a8e-7b1d-4c55-9a51-0f6f1f7c2d10"
+          },
+          "provider": {
+            "type": "string",
+            "example": "mockpay"
+          },
+          "eventId": {
+            "type": "string",
+            "example": "evt_01JF3Z8Q2M7X"
+          },
+          "merchantId": {
+            "type": "string",
+            "example": "mrc_1001"
+          },
+          "transactionId": {
+            "type": "string",
+            "example": "txn_8842100391"
+          },
+          "operation": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WebhookOperation"
+              }
+            ]
+          },
+          "status": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WebhookStatus"
+              }
+            ]
+          },
+          "amountMinor": {
+            "type": "number",
+            "description": "Minor units of `currency` (cents for USD).",
+            "example": 15000
+          },
+          "currency": {
+            "type": "string",
+            "example": "USD"
+          },
+          "merchantOrderId": {
+            "type": "string",
+            "example": "ORD-2026-000123"
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "From the provider, unsigned; informational only."
+          },
+          "source": {
+            "description": "provider: a signed webhook; manual: created by operations staff.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WebhookEventSource"
+              }
+            ]
+          },
+          "receivedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When we stored it."
+          }
+        },
+        "required": [
+          "id",
+          "provider",
+          "eventId",
+          "merchantId",
+          "transactionId",
+          "operation",
+          "status",
+          "amountMinor",
+          "currency",
+          "merchantOrderId",
+          "occurredAt",
+          "source",
+          "receivedAt"
+        ]
+      },
+      "ListWebhookEventsResponseDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "description": "Newest first.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WebhookEventSummaryDto"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true,
+            "description": "Pass as `cursor` to get the next page; null on the last page."
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ]
+      },
+      "WebhookEventDetailDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "example": "3f0c2a8e-7b1d-4c55-9a51-0f6f1f7c2d10"
+          },
+          "provider": {
+            "type": "string",
+            "example": "mockpay"
+          },
+          "eventId": {
+            "type": "string",
+            "example": "evt_01JF3Z8Q2M7X"
+          },
+          "merchantId": {
+            "type": "string",
+            "example": "mrc_1001"
+          },
+          "transactionId": {
+            "type": "string",
+            "example": "txn_8842100391"
+          },
+          "operation": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WebhookOperation"
+              }
+            ]
+          },
+          "status": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WebhookStatus"
+              }
+            ]
+          },
+          "amountMinor": {
+            "type": "number",
+            "description": "Minor units of `currency` (cents for USD).",
+            "example": 15000
+          },
+          "currency": {
+            "type": "string",
+            "example": "USD"
+          },
+          "merchantOrderId": {
+            "type": "string",
+            "example": "ORD-2026-000123"
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "From the provider, unsigned; informational only."
+          },
+          "source": {
+            "description": "provider: a signed webhook; manual: created by operations staff.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WebhookEventSource"
+              }
+            ]
+          },
+          "receivedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When we stored it."
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": true,
+            "nullable": true,
+            "description": "Unsigned provider metadata, stored as received.",
+            "example": {
+              "card_brand": "visa"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "provider",
+          "eventId",
+          "merchantId",
+          "transactionId",
+          "operation",
+          "status",
+          "amountMinor",
+          "currency",
+          "merchantOrderId",
+          "occurredAt",
+          "source",
+          "receivedAt",
+          "metadata"
+        ]
+      },
+      "CreateWebhookEventDto": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "description": "Provider identifier, as in POST /webhooks/:provider. Letters, digits, '_' and '-' only: it becomes a routing-key segment, where `.`, `*` and `#` have meanings.",
+            "example": "mockpay"
+          },
+          "eventId": {
+            "type": "string",
+            "description": "The provider's event id. Must not already be stored for this provider.",
+            "example": "evt_01JF3Z8Q2M7X"
+          },
+          "merchantId": {
+            "type": "string",
+            "example": "mrc_1001"
+          },
+          "transactionId": {
+            "type": "string",
+            "description": "Provider's transaction reference.",
+            "example": "txn_8842100391"
+          },
+          "operation": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WebhookOperation"
+              }
+            ]
+          },
+          "status": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WebhookStatus"
+              }
+            ]
+          },
+          "amountMinor": {
+            "type": "number",
+            "description": "Minor units of `currency` (cents for USD).",
+            "example": 15000
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "USD"
+            ],
+            "example": "USD"
+          },
+          "merchantOrderId": {
+            "type": "string",
+            "example": "ORD-2026-000123"
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the status change happened at the provider.",
+            "example": "2026-12-05T10:15:30Z"
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Anything else worth keeping, e.g. a ticket reference.",
+            "example": {
+              "ticket": "OPS-1234"
+            }
+          }
+        },
+        "required": [
+          "provider",
+          "eventId",
+          "merchantId",
+          "transactionId",
+          "operation",
+          "status",
+          "amountMinor",
+          "currency",
+          "merchantOrderId"
+        ]
+      },
+      "CreateWebhookEventResponseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The stored event."
+          },
+          "published": {
+            "type": "boolean",
+            "description": "Whether it was published for the ledger (only events that move money are)."
+          }
+        },
+        "required": [
+          "id",
+          "published"
+        ]
+      },
+      "ReplayWebhookEventResponseDto": {
+        "type": "object",
+        "properties": {
+          "messageId": {
+            "type": "string",
+            "description": "Message id of the published copy: the same as the original (`<provider>:<event_id>`), so a consumer that already processed the event skips it.",
+            "example": "mockpay:evt_01JF3Z8Q2M7X"
+          }
+        },
+        "required": [
+          "messageId"
+        ]
+      }
+    }
+  }
+}

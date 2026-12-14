@@ -14,6 +14,7 @@
     "typecheck": "node scripts/nx-run.mjs typecheck",
     "test": "node scripts/nx-run.mjs test",
     "test:integration": "node scripts/nx-run.mjs test:integration",
+    "openapi": "node scripts/nx-run.mjs openapi",
     "compose": "docker compose",
     "compose:infra": "docker compose --profile infra",
     "compose:app": "docker compose --profile infra --profile app",

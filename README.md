@@ -58,6 +58,7 @@ copy the connection block from `.env.example`.
 | Ledger worker | `http://localhost:3001` (probes and metrics only) |
 
 Swagger UI is at `/docs` on each service when `APP_ENV` is `local`, `development` or `staging`.
+The same specs are committed as `services/<service>/openapi.json` (see `pnpm openapi` below).
 
 ## Commands
 
@@ -71,6 +72,7 @@ pnpm build [project...]
 pnpm lint [project...]
 pnpm typecheck [project...]   # tsc --noEmit: sources, tests and migrations
 pnpm test [project...]        # unit tests (__tests__/*.spec.ts)
+pnpm openapi [project...]     # build, then write services/<service>/openapi.json
 pnpm nx affected -t lint typecheck test # only projects changed vs dev
 ```
 
@@ -83,6 +85,14 @@ affected projects: a change inside one service checks that service; a change in
 `nx.json` or `tsconfig.base.json` checks everything; docs, Helm and workflow changes check
 nothing (the checks still pass). `pnpm nx show projects --affected` shows what a branch
 affects. Integration tests and image builds in CI are planned.
+
+`pnpm openapi` exports each service's OpenAPI spec without a server, database, RabbitMQ or
+Redis (`scripts/export-openapi.mjs`). It boots the compiled app module in Nest's preview mode,
+which resolves the modules and controllers but never runs providers, so nothing connects.
+Missing env vars are filled from `.env.example` so config validation passes. The JSON files
+are committed: API changes show up in pull-request diffs, and the ops console (planned) will
+generate its client types from them. Run it after changing a controller, DTO or docs
+decorator, and commit the result.
 
 Services load shared packages (`packages/*`) from their compiled `dist/`. Nx builds them
 before `build`, `lint` and `test`; `start:dev` builds them once at startup, so restart it after

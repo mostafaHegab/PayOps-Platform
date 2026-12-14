@@ -2,7 +2,7 @@
   "$schema": "./node_modules/nx/schemas/nx-schema.json",
   "defaultBase": "dev",
   "namedInputs": {
-    "default": ["{projectRoot}/**/*", "sharedGlobals"],
+    "default": ["{projectRoot}/**/*", "!{projectRoot}/openapi.json", "sharedGlobals"],
     "production": [
       "default",
       "!{projectRoot}/**/__tests__/**",
@@ -39,6 +39,12 @@
     },
     "test:integration": {
       "cache": false
+    },
+    "openapi": {
+      "dependsOn": ["build"],
+      "inputs": ["production", "^production", "{workspaceRoot}/scripts/export-openapi.mjs"],
+      "outputs": ["{projectRoot}/openapi.json"],
+      "cache": true
     },
     "start": {
       "dependsOn": ["build"],

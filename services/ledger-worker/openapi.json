@@ -1,0 +1,989 @@
+{
+  "openapi": "3.0.0",
+  "paths": {
+    "/healthz": {
+      "get": {
+        "description": "The process is up and working. Does not check whether dependencies are up; fails only when a restart is the fix (e.g. RabbitMQ reconnecting gave up).",
+        "operationId": "HealthController_healthz",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthStatusDto"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Restart needed."
+          }
+        },
+        "summary": "Liveness probe",
+        "tags": [
+          "health"
+        ]
+      }
+    },
+    "/readyz": {
+      "get": {
+        "description": "The service can accept traffic: every dependency it uses (Postgres, Redis, RabbitMQ) answered within its timeout. Only dependencies the service registers are checked.",
+        "operationId": "HealthController_readyz",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadyzResponseDto"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "At least one dependency is down; `checks` says which.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadyzResponseDto"
+                },
+                "example": {
+                  "status": "unavailable",
+                  "checks": {
+                    "postgres": "down",
+                    "rabbitmq": "up"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "Readiness probe",
+        "tags": [
+          "health"
+        ]
+      }
+    },
+    "/metrics": {
+      "get": {
+        "description": "Scraped by Prometheus, not meant for API clients. Returns the Prometheus text exposition format: process and Node.js runtime metrics (CPU, memory, event-loop lag, GC). Service-level metrics (request rates, latencies) will be added here.",
+        "operationId": "MetricsController_metrics",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Metrics in Prometheus text exposition format (version 0.0.4).",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string",
+                  "example": "# HELP process_cpu_user_seconds_total Total user CPU time spent in seconds.\n# TYPE process_cpu_user_seconds_total counter\nprocess_cpu_user_seconds_total 0.84\n# HELP nodejs_eventloop_lag_seconds Lag of event loop in seconds.\n# TYPE nodejs_eventloop_lag_seconds gauge\nnodejs_eventloop_lag_seconds 0.0021\n# HELP nodejs_heap_size_used_bytes Process heap size used from Node.js in bytes.\n# TYPE nodejs_heap_size_used_bytes gauge\nnodejs_heap_size_used_bytes 41234567"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Prometheus metrics",
+        "tags": [
+          "metrics"
+        ]
+      }
+    },
+    "/ledger/transactions": {
+      "get": {
+        "description": "Newest first, cursor-paginated: pass `nextCursor` back as `cursor` (with the same filters) until it is null. No authentication yet.",
+        "operationId": "LedgerController_list",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "`nextCursor` from the previous page. Omit for the first (newest) page.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "merchantId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "mrc_1001",
+              "type": "string"
+            }
+          },
+          {
+            "name": "provider",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "mockpay",
+              "type": "string"
+            }
+          },
+          {
+            "name": "eventId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "evt_01JF3Z8Q2M7X",
+              "type": "string"
+            }
+          },
+          {
+            "name": "providerTransactionId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "txn_8842100391",
+              "type": "string"
+            }
+          },
+          {
+            "name": "operation",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "purchase",
+                "capture",
+                "refund",
+                "chargeback"
+              ]
+            }
+          },
+          {
+            "name": "createdFrom",
+            "required": false,
+            "in": "query",
+            "description": "Recorded at or after this time (inclusive).",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "name": "createdTo",
+            "required": false,
+            "in": "query",
+            "description": "Recorded before this time (exclusive).",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListLedgerTransactionsResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid filter, limit or cursor."
+          }
+        },
+        "summary": "List ledger transactions",
+        "tags": [
+          "ledger"
+        ]
+      }
+    },
+    "/ledger/transactions/{id}": {
+      "get": {
+        "description": "No authentication yet.",
+        "operationId": "LedgerController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LedgerTransactionDetailDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`id` is not a UUID."
+          },
+          "404": {
+            "description": "No ledger transaction with this id."
+          }
+        },
+        "summary": "Get one ledger transaction with its postings",
+        "tags": [
+          "ledger"
+        ]
+      }
+    },
+    "/ledger/merchants/{merchantId}/balances": {
+      "get": {
+        "description": "Each balance is the sum of the account postings, computed on every request (nothing stores a balance). No authentication yet.",
+        "operationId": "LedgerController_balances",
+        "parameters": [
+          {
+            "name": "merchantId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": "mrc_1001",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MerchantBalancesDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`merchantId` is longer than 128 characters."
+          }
+        },
+        "summary": "A merchant's account balances",
+        "tags": [
+          "ledger"
+        ]
+      }
+    },
+    "/dead-letters": {
+      "get": {
+        "description": "Messages that failed for good, newest first, cursor-paginated. Filter by `status` (`pending` = waiting for a decision). No authentication yet.",
+        "operationId": "DeadLettersController_list",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "`nextCursor` from the previous page. Omit for the first (newest) page.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/FailedMessageStatus"
+            }
+          },
+          {
+            "name": "messageId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "mockpay:evt_01JF3Z8Q2M7X",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListDeadLettersResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid filter, limit or cursor."
+          }
+        },
+        "summary": "List dead-lettered messages",
+        "tags": [
+          "dead-letters"
+        ]
+      }
+    },
+    "/dead-letters/{id}": {
+      "get": {
+        "description": "No authentication yet.",
+        "operationId": "DeadLettersController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FailedMessageDetailDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`id` is not a UUID."
+          },
+          "404": {
+            "description": "No dead letter with this id."
+          }
+        },
+        "summary": "Get one dead letter with its headers and body",
+        "tags": [
+          "dead-letters"
+        ]
+      }
+    },
+    "/dead-letters/{id}/requeue": {
+      "post": {
+        "description": "Publishes it to the queue it failed in, with a fresh set of attempts, and marks it requeued. Fix the cause first. The message id is kept, so an event that was recorded meanwhile is not recorded twice. No authentication yet.",
+        "operationId": "DeadLettersController_requeue",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequeueDeadLetterResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`id` is not a UUID."
+          },
+          "404": {
+            "description": "No dead letter with this id."
+          },
+          "409": {
+            "description": "Already requeued."
+          },
+          "422": {
+            "description": "The body is not JSON; the consumer would reject it again."
+          }
+        },
+        "summary": "Send a dead letter back for another attempt",
+        "tags": [
+          "dead-letters"
+        ]
+      }
+    }
+  },
+  "info": {
+    "title": "PayOps Ledger Worker",
+    "description": "Consumes payment events from the queue and records them in the double-entry ledger. Serves the operations endpoints: ledger transactions, merchant balances and dead letters.",
+    "version": "0.1.0",
+    "contact": {}
+  },
+  "tags": [
+    {
+      "name": "health",
+      "description": "Liveness and readiness probes"
+    },
+    {
+      "name": "metrics",
+      "description": "Prometheus scrape endpoint"
+    }
+  ],
+  "servers": [],
+  "components": {
+    "schemas": {
+      "HealthStatusDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok"
+            ],
+            "example": "ok"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "ReadinessStatus": {
+        "type": "string",
+        "enum": [
+          "ok",
+          "unavailable"
+        ]
+      },
+      "DependencyStatus": {
+        "type": "string",
+        "enum": [
+          "up",
+          "down"
+        ]
+      },
+      "ReadyzChecksDto": {
+        "type": "object",
+        "properties": {
+          "postgres": {
+            "example": "up",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DependencyStatus"
+              }
+            ]
+          },
+          "redis": {
+            "example": "up",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DependencyStatus"
+              }
+            ]
+          },
+          "rabbitmq": {
+            "example": "up",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DependencyStatus"
+              }
+            ]
+          }
+        }
+      },
+      "ReadyzResponseDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "example": "ok",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ReadinessStatus"
+              }
+            ]
+          },
+          "checks": {
+            "$ref": "#/components/schemas/ReadyzChecksDto"
+          }
+        },
+        "required": [
+          "status",
+          "checks"
+        ]
+      },
+      "LedgerTransactionSummaryDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "merchantId": {
+            "type": "string",
+            "example": "mrc_1001"
+          },
+          "provider": {
+            "type": "string",
+            "example": "mockpay"
+          },
+          "eventId": {
+            "type": "string",
+            "description": "The webhook's event id.",
+            "example": "evt_01JF3Z8Q2M7X"
+          },
+          "providerTransactionId": {
+            "type": "string",
+            "description": "The provider's payment reference (the webhook's transaction_id).",
+            "example": "txn_8842100391"
+          },
+          "operation": {
+            "type": "string",
+            "enum": [
+              "purchase",
+              "capture",
+              "refund",
+              "chargeback"
+            ]
+          },
+          "amountMinor": {
+            "type": "number",
+            "description": "The event amount: positive, minor units.",
+            "example": 15000
+          },
+          "currency": {
+            "type": "string",
+            "example": "USD"
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "When the provider says it happened (unsigned; informational)."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was recorded."
+          }
+        },
+        "required": [
+          "id",
+          "merchantId",
+          "provider",
+          "eventId",
+          "providerTransactionId",
+          "operation",
+          "amountMinor",
+          "currency",
+          "occurredAt",
+          "createdAt"
+        ]
+      },
+      "ListLedgerTransactionsResponseDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "description": "Newest first.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LedgerTransactionSummaryDto"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true,
+            "description": "Pass as `cursor` to get the next page; null on the last page."
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ]
+      },
+      "LedgerAccountType": {
+        "type": "string",
+        "enum": [
+          "provider_clearing",
+          "merchant_payable"
+        ]
+      },
+      "LedgerPostingDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "accountId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "accountType": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/LedgerAccountType"
+              }
+            ]
+          },
+          "amountMinor": {
+            "type": "number",
+            "description": "Signed minor units: positive = debit, negative = credit.",
+            "example": 15000
+          },
+          "currency": {
+            "type": "string",
+            "example": "USD"
+          }
+        },
+        "required": [
+          "id",
+          "accountId",
+          "accountType",
+          "amountMinor",
+          "currency"
+        ]
+      },
+      "LedgerTransactionDetailDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "merchantId": {
+            "type": "string",
+            "example": "mrc_1001"
+          },
+          "provider": {
+            "type": "string",
+            "example": "mockpay"
+          },
+          "eventId": {
+            "type": "string",
+            "description": "The webhook's event id.",
+            "example": "evt_01JF3Z8Q2M7X"
+          },
+          "providerTransactionId": {
+            "type": "string",
+            "description": "The provider's payment reference (the webhook's transaction_id).",
+            "example": "txn_8842100391"
+          },
+          "operation": {
+            "type": "string",
+            "enum": [
+              "purchase",
+              "capture",
+              "refund",
+              "chargeback"
+            ]
+          },
+          "amountMinor": {
+            "type": "number",
+            "description": "The event amount: positive, minor units.",
+            "example": 15000
+          },
+          "currency": {
+            "type": "string",
+            "example": "USD"
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "When the provider says it happened (unsigned; informational)."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was recorded."
+          },
+          "postings": {
+            "description": "Debits first. They sum to zero (enforced by the database).",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LedgerPostingDto"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "merchantId",
+          "provider",
+          "eventId",
+          "providerTransactionId",
+          "operation",
+          "amountMinor",
+          "currency",
+          "occurredAt",
+          "createdAt",
+          "postings"
+        ]
+      },
+      "AccountBalanceDto": {
+        "type": "object",
+        "properties": {
+          "accountId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "type": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/LedgerAccountType"
+              }
+            ]
+          },
+          "currency": {
+            "type": "string",
+            "example": "USD"
+          },
+          "balanceMinor": {
+            "type": "number",
+            "description": "Sum of the postings, signed minor units: positive = net debit, negative = net credit. provider_clearing is normally positive (the provider owes us); merchant_payable is normally negative (we owe the merchant).",
+            "example": -15000
+          },
+          "postingCount": {
+            "type": "number",
+            "example": 3
+          }
+        },
+        "required": [
+          "accountId",
+          "type",
+          "currency",
+          "balanceMinor",
+          "postingCount"
+        ]
+      },
+      "MerchantBalancesDto": {
+        "type": "object",
+        "properties": {
+          "merchantId": {
+            "type": "string",
+            "example": "mrc_1001"
+          },
+          "accounts": {
+            "description": "One per account, by currency then type. Empty for a merchant with no entries.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountBalanceDto"
+            }
+          }
+        },
+        "required": [
+          "merchantId",
+          "accounts"
+        ]
+      },
+      "FailedMessageStatus": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "requeued"
+        ]
+      },
+      "FailedMessageSummaryDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sourceQueue": {
+            "type": "string",
+            "description": "The queue it failed in; a requeue sends it back there.",
+            "example": "ledger-worker.webhook-events"
+          },
+          "messageId": {
+            "type": "string",
+            "nullable": true,
+            "example": "mockpay:evt_01JF3Z8Q2M7X"
+          },
+          "reason": {
+            "type": "string",
+            "description": "not-retryable (invalid message or data error), retries-exhausted, or RabbitMQ’s own reason (rejected: the consumer nacked it, e.g. a body that is not JSON).",
+            "example": "retries-exhausted"
+          },
+          "lastError": {
+            "type": "string",
+            "nullable": true,
+            "description": "The last error's name and message.",
+            "example": "QueryFailedError: deadlock detected"
+          },
+          "attempts": {
+            "type": "number",
+            "nullable": true,
+            "description": "Failed deliveries.",
+            "example": 5
+          },
+          "status": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FailedMessageStatus"
+              }
+            ]
+          },
+          "deadLetteredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "requeuedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "sourceQueue",
+          "messageId",
+          "reason",
+          "lastError",
+          "attempts",
+          "status",
+          "deadLetteredAt",
+          "requeuedAt"
+        ]
+      },
+      "ListDeadLettersResponseDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "description": "Newest first.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FailedMessageSummaryDto"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true,
+            "description": "Pass as `cursor` to get the next page; null on the last page."
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ]
+      },
+      "FailedMessageDetailDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sourceQueue": {
+            "type": "string",
+            "description": "The queue it failed in; a requeue sends it back there.",
+            "example": "ledger-worker.webhook-events"
+          },
+          "messageId": {
+            "type": "string",
+            "nullable": true,
+            "example": "mockpay:evt_01JF3Z8Q2M7X"
+          },
+          "reason": {
+            "type": "string",
+            "description": "not-retryable (invalid message or data error), retries-exhausted, or RabbitMQ’s own reason (rejected: the consumer nacked it, e.g. a body that is not JSON).",
+            "example": "retries-exhausted"
+          },
+          "lastError": {
+            "type": "string",
+            "nullable": true,
+            "description": "The last error's name and message.",
+            "example": "QueryFailedError: deadlock detected"
+          },
+          "attempts": {
+            "type": "number",
+            "nullable": true,
+            "description": "Failed deliveries.",
+            "example": 5
+          },
+          "status": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FailedMessageStatus"
+              }
+            ]
+          },
+          "deadLetteredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "requeuedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "headers": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "AMQP headers as delivered to the DLQ (x-death included)."
+          },
+          "body": {
+            "type": "string",
+            "description": "The body as delivered: UTF-8 text, JSON or not."
+          }
+        },
+        "required": [
+          "id",
+          "sourceQueue",
+          "messageId",
+          "reason",
+          "lastError",
+          "attempts",
+          "status",
+          "deadLetteredAt",
+          "requeuedAt",
+          "headers",
+          "body"
+        ]
+      },
+      "RequeueDeadLetterResponseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "example": "requeued",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FailedMessageStatus"
+              }
+            ]
+          },
+          "queue": {
+            "type": "string",
+            "description": "The queue it was sent back to."
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "queue"
+        ]
+      }
+    }
+  }
+}

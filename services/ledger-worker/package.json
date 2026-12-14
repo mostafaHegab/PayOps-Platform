@@ -11,6 +11,7 @@
     "start:dev": "nest start --watch",
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.json --noEmit --incremental false",
+    "openapi": "node ../../scripts/export-openapi.mjs",
     "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js",
     "test:integration": "node --experimental-vm-modules node_modules/jest/bin/jest.js --config test/jest-integration.json --passWithNoTests",
     "migration:run": "typeorm-ts-node-commonjs migration:run -d src/database/data-source.ts",
