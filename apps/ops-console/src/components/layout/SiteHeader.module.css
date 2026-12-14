@@ -41,6 +41,7 @@
 
 .name {
   font-weight: 700;
+  white-space: nowrap;
   letter-spacing: -0.01em;
 }
 
@@ -56,6 +57,30 @@
   color: var(--color-warning);
   font-size: 12px;
   font-weight: 600;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 32px;
+}
+
+.cta {
+  padding: 8px 16px;
+  border: 0;
+  border-radius: var(--radius-small);
+  background: var(--color-accent);
+  /* The surface colour, not white: white on dark mode's light teal would be hard to read. */
+  color: var(--color-surface);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.cta:hover {
+  background: var(--color-accent-strong);
 }
 
 .links {
@@ -81,6 +106,14 @@
    without them. */
 @media (max-width: 720px) {
   .links {
+    display: none;
+  }
+}
+
+/* Phones: logo, "PayOps" and the button only, so the bar stays on one line. */
+@media (max-width: 480px) {
+  .product,
+  .badge {
     display: none;
   }
 }

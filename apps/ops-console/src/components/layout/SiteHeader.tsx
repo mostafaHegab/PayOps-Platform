@@ -25,15 +25,22 @@ export function SiteHeader() {
           {/* The console's screens are still being built; say so up front. */}
           <span className={styles.badge}>Preview</span>
         </a>
-        <nav aria-label="Page sections">
-          <ul className={styles.links}>
-            {sections.map((section) => (
-              <li key={section.id}>
-                <a href={`#${section.id}`}>{section.label}</a>
-              </li>
-            ))}
-          </ul>
-        </nav>
+        <div className={styles.actions}>
+          <nav aria-label="Page sections">
+            <ul className={styles.links}>
+              {sections.map((section) => (
+                <li key={section.id}>
+                  <a href={`#${section.id}`}>{section.label}</a>
+                </li>
+              ))}
+            </ul>
+          </nav>
+          {/* No action yet: it will open the dashboard once the console has one. A <button>
+              (not a link) until then, since there is nowhere to go. */}
+          <button type="button" className={styles.cta}>
+            Open dashboard
+          </button>
+        </div>
       </div>
     </header>
   );
