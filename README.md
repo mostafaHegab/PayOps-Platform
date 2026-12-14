@@ -721,6 +721,7 @@ Every service also exposes `/healthz`, `/readyz` and `/metrics` (Prometheus), pr
 ```
 services/webhook-api/   Webhook ingestion API
 services/ledger-worker/ Queue consumer, ledger postings
+apps/                   Frontend apps (empty for now)
 apps/ops-console/       Ops console and Copilot UI           (planned)
 services/ai-copilot/    AI Copilot and MCP server            (planned)
 services/wallet/        Wallets and transfers                (planned)
