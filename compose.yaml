@@ -1,4 +1,4 @@
-# Local stack: webhook-api, ledger-worker, PostgreSQL, Redis, RabbitMQ.
+# Local stack: webhook-api, ledger-worker, ops-console, PostgreSQL, Redis, RabbitMQ.
 # Services are tagged with profiles so you can start only what you need:
 #
 #   pnpm compose:infra up -d                   # postgres + redis + rabbitmq
@@ -124,6 +124,39 @@ services:
         - node
         - -e
         - "fetch('http://127.0.0.1:3001/readyz',{signal:AbortSignal.timeout(2000)}).then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+    restart: unless-stopped
+
+  ops-console:
+    build:
+      context: . # repo root: one lockfile for the workspace
+      dockerfile: apps/ops-console/Dockerfile
+      target: runtime
+    image: payops/ops-console:local
+    profiles: [app, ops-console]
+    container_name: payops-ops-console
+    # nginx serves the built app and forwards /api/webhook-events, /api/ledger and
+    # /api/dead-letters to the services by their Compose names. These are the image's
+    # defaults, written out so the wiring is visible here.
+    environment:
+      WEBHOOK_API_URL: http://webhook-api:3000
+      LEDGER_WORKER_URL: http://ledger-worker:3001
+    ports:
+      - '8080:8080'
+    depends_on:
+      # nginx resolves the service names once, at startup, and exits if they don't resolve.
+      webhook-api:
+        condition: service_healthy
+      ledger-worker:
+        condition: service_healthy
+    healthcheck:
+      # The nginx image has busybox wget, not Node. Static files only: /readyz is always ok
+      # once nginx is up.
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:8080/readyz']
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+      start_interval: 2s
     restart: unless-stopped
 
   # ---- Infrastructure -----------------------------------------------------------------

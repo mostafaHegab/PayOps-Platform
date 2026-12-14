@@ -1,8 +1,9 @@
 # Build context is the repo root (services import packages/*). Keep it small and free of
 # secrets and host-specific files: everything is installed and built inside the image.
-# Only what `pnpm install`, `nest build`, `pnpm dev` and `pnpm migration:run` need is
-# sent: the workspace manifests (package.json, pnpm-*.yaml, nx.json, tsconfig*.json),
-# scripts/nx-run.mjs, scripts/migrate.mjs and each project's src/, migrations/ and build config.
+# Only what `pnpm install`, `nest build`, `vite build`, `pnpm dev` and `pnpm migration:run`
+# need is sent: the workspace manifests (package.json, pnpm-*.yaml, nx.json, tsconfig*.json),
+# scripts/nx-run.mjs, scripts/migrate.mjs and each project's src/, migrations/ and build
+# config (the console also needs index.html, public/ and nginx/).
 
 # ---- Dependencies and build output (rebuilt inside the image) ------------------------
 **/node_modules

@@ -111,6 +111,7 @@ docker build -f services/webhook-api/Dockerfile -t payops/webhook-api .         
 docker build --target dev -f services/webhook-api/Dockerfile -t payops/webhook-api:dev . # pnpm dev (mount src/, see README)
 # Kubernetes (Helm; minikube = the local environment): setup steps in README "Kubernetes"
 docker build --target migrate -f services/webhook-api/Dockerfile -t payops/webhook-api-migrate:local . # migration image (pnpm migration:run)
+docker build -f apps/ops-console/Dockerfile -t payops/ops-console .            # nginx: the built console + /api proxy to the services (port 8080)
 pnpm k8s:deploy --env local --context minikube --restart   # payops-infra (local only), then payops: migration hooks (waits), then apps; needs the payops-secrets Secret
 pnpm k8s:deploy --env staging --context <ctx> -- --set global.image.registry=<reg> --set global.image.tag=<sha>   # args after -- go to helm upgrade
 helm template payops infra/k8s/charts/payops -f infra/k8s/environments/local/payops.yaml   # render without a cluster

@@ -26,6 +26,11 @@ config:
   REDIS_HOST: redis.payops.svc.cluster.local.
   RABBITMQ_HOST: rabbitmq.payops.svc.cluster.local.
 
+# On for the local cluster only: no authentication yet (see values.yaml). Also turns on the
+# ops Ingress below.
+opsConsole:
+  enabled: true
+
 ingress:
   # The minikube `ingress` addon (ingress-nginx).
   className: nginx
@@ -42,8 +47,6 @@ ingress:
   webhooks:
     host: webhooks.payops.local
     tlsSecretName: webhook-api-tls
-  # On for the local cluster only: no authentication yet (see values.yaml).
   ops:
-    enabled: true
     host: ops.payops.local
     tlsSecretName: ops-tls

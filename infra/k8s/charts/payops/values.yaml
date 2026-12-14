@@ -115,6 +115,30 @@ services:
         requests: { cpu: 100m, memory: 256Mi }
         limits: { memory: 768Mi }
 
+# The ops console (apps/ops-console): nginx serving the React app at / and forwarding
+# /api/webhook-events, /api/ledger and /api/dead-letters to the services' ClusterIP
+# Services (templates/ops-console.yaml). Image: <registry>/ops-console:<tag>.
+#
+# enabled also turns on the ops Ingress (ingress.ops), the console's only way in.
+# NO AUTHENTICATION YET: anyone who can reach the ops host can read every merchant's events
+# and ledger, create and replay events and requeue dead letters. Off by default; turned on
+# only for the local cluster. Before enabling it anywhere else, add authentication in the
+# apps or at the edge (e.g. Identity-Aware Proxy on GKE).
+opsConsole:
+  enabled: false
+  port: 8080 # nginx-unprivileged's port (non-root can't bind below 1024)
+  # As webhook-api: the ingress keeps sending requests for a few seconds after SIGQUIT.
+  preStopSleepSeconds: 5
+  resources:
+    # nginx serving static files is light. No CPU limit, as for the services.
+    requests: { cpu: 20m, memory: 32Mi }
+    limits: { memory: 96Mi }
+  autoscaling:
+    minReplicas: 2
+    maxReplicas: 3
+    targetCPUUtilization: 70
+    targetMemoryUtilization: 80
+
 ingress:
   # gce: GKE's built-in controller, which creates a Google external Application Load
   # Balancer with a public IP and health-checks the pods on their readiness path (/readyz).
@@ -134,15 +158,10 @@ ingress:
     # A TLS Secret (kubernetes.io/tls) for the host, when not using managed certificates.
     tlsSecretName: ''
 
-  # Operations staff: /webhook-events -> webhook-api; /ledger and /dead-letters ->
-  # ledger-worker. A separate host so it can get its own protection (auth, IP allowlist, a
-  # private load balancer) without touching provider traffic.
-  #
-  # NO AUTHENTICATION YET: anyone who can reach this host can read every merchant's events
-  # and ledger, create and replay events and requeue dead letters. Off by default; turned on
-  # only for the local cluster. Before enabling it anywhere else, add authentication in the
-  # apps or at the edge (e.g. Identity-Aware Proxy on GKE).
+  # Operations staff: everything -> ops-console, which serves the app and forwards /api/...
+  # to the services. Rendered only with opsConsole.enabled (no authentication yet; see
+  # above). A separate host so it can get its own protection (auth, IP allowlist, a private
+  # load balancer) without touching provider traffic.
   ops:
-    enabled: false
     host: ''
     tlsSecretName: ''

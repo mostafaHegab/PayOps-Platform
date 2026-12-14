@@ -15,7 +15,7 @@ It is a learning project, built in phases over a 32-week roadmap. All data is sy
 | ---------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------- |
 | Webhook API (NestJS)         | `services/webhook-api/`   | Signed ingestion, deduplicated storage, RabbitMQ publishing; ops endpoints (list, create, replay) |
 | Ledger worker (NestJS)       | `services/ledger-worker/` | Double-entry postings, retry queue, DLQ; ops endpoints (transactions, balances, dead letters)     |
-| Ops console (React)          | `apps/ops-console/`       | Vite + React + TypeScript scaffold (template page only); screens planned (Phase 2)                |
+| Ops console (React)          | `apps/ops-console/`       | Vite + React scaffold (template page) behind nginx, proxying `/api`; screens planned (Phase 2)    |
 | AI Copilot (Python, FastAPI) | `services/ai-copilot/`    | Planned (Phase 3)                                                                                 |
 | Wallet service (NestJS)      | `services/wallet/`        | Planned (Phase 4)                                                                                 |
 
@@ -57,6 +57,10 @@ copy the connection block from `.env.example`.
 | Webhook API   | `http://localhost:3000`                           |
 | Ledger worker | `http://localhost:3001` (probes and metrics only) |
 | Ops console   | `http://localhost:5173` (`pnpm dev ops-console`)  |
+
+`pnpm dev ops-console` forwards `/api/webhook-events`, `/api/ledger` and `/api/dead-letters` to the
+services on ports 3000 and 3001 (`vite.config.ts`; override with `WEBHOOK_API_URL` and
+`LEDGER_WORKER_URL`), so the console calls its own origin, as it does behind nginx.
 
 Swagger UI is at `/docs` on each service when `APP_ENV` is `local`, `development` or `staging`.
 The same specs are committed as `services/<service>/openapi.json` (see `pnpm openapi` below).
@@ -172,10 +176,43 @@ docker run --rm -it -p 3001:3001 \
   (`package.json`, `tsconfig*.json`), rebuild the image.
 - For a one-off change, add `-e` without editing `.env` (for example `-e LOG_LEVEL=debug`).
 
+### Ops console image
+
+`apps/ops-console/Dockerfile` has two targets:
+
+| Target              | What it runs                                                                                |
+| ------------------- | ------------------------------------------------------------------------------------------- |
+| `runtime` (default) | nginx (`nginx-unprivileged`, uid 101, port 8080) serving the Vite build and proxying `/api` |
+| `dev`               | The Vite dev server on port 8080, with hot reload                                           |
+
+```bash
+docker build -f apps/ops-console/Dockerfile -t payops/ops-console .
+```
+
+nginx (`apps/ops-console/nginx/`) gives the browser a single origin:
+
+| Path                                     | Goes to                                                                   |
+| ---------------------------------------- | ------------------------------------------------------------------------- |
+| `/api/webhook-events/**`                 | `WEBHOOK_API_URL` (default `http://webhook-api:3000`), without `/api`     |
+| `/api/ledger/**`, `/api/dead-letters/**` | `LEDGER_WORKER_URL` (default `http://ledger-worker:3001`), without `/api` |
+| any other `/api/**`                      | 404: `/metrics`, the probes and `/webhooks` are never exposed             |
+| `/healthz`, `/readyz`                    | nginx's own probes                                                        |
+| everything else                          | a built file, or `index.html` (client-side routes)                        |
+
+- The defaults are the Compose service names and the Kubernetes Service names, so neither
+  sets them. nginx resolves them once at startup and exits if they don't resolve.
+- Proxy timeouts: 3 s to connect, 18 s to read, between the services' own 15 s and the
+  ingress's 20 s.
+- Access logs are JSON with `correlation_id` (from `x-correlation-id`, which is passed on).
+- Headers: a Content Security Policy that allows only the console's own origin, plus
+  `nosniff`, `X-Frame-Options: DENY` and `Referrer-Policy: same-origin`. Hashed files under
+  `/assets` are cached for a year; `index.html` is never cached.
+- No `/metrics` yet (nginx has no Prometheus endpoint built in).
+
 ### Compose: full local stack
 
-`compose.yaml` runs both services (production `runtime` target) with PostgreSQL 18, Redis 8
-and RabbitMQ 4. Every container has a healthcheck, and the services start only after their
+`compose.yaml` runs both services and the ops console (production `runtime` targets) with
+PostgreSQL 18, Redis 8 and RabbitMQ 4. Every container has a healthcheck, and the services start only after their
 dependencies report healthy.
 
 ```bash
@@ -196,10 +233,12 @@ pnpm compose --profile postgres --profile redis up -d
 | ------------- | ---------------------- | --------------------------------------------------------------------------- | ---------------------------------------------- |
 | Webhook API   | `payops-webhook-api`   | `http://localhost:3000`                                                     | `GET /readyz` (Node `fetch`)                   |
 | Ledger worker | `payops-ledger-worker` | `http://localhost:3001`                                                     | `GET /readyz` (Node `fetch`)                   |
+| Ops console   | `payops-ops-console`   | `http://localhost:8080` (API under `/api`)                                  | `GET /readyz` (`wget`)                         |
 | PostgreSQL    | `payops-postgres`      | `localhost:54321` (admin user/password/db `payops`/`payops-local`/`payops`) | `pg_isready` over TCP                          |
 | Redis         | `payops-redis`         | `localhost:6379`                                                            | `redis-cli ping` returns `PONG`                |
 | RabbitMQ      | `payops-rabbitmq`      | `localhost:5672`; management UI `http://localhost:15672`                    | `rabbitmq-diagnostics check_port_connectivity` |
 
+- The ops console starts after both services are healthy, and needs no `.env`.
 - Services read their `.env` (required) and Compose then pins `NODE_ENV=production` and
   `PORT`. Change ports in `compose.yaml`, not in `.env`.
 - **Database per service.** On first start, `infra/postgres/initdb/01-service-databases.sh`
@@ -232,7 +271,8 @@ pnpm compose --profile postgres --profile redis up -d
 ### Compose: local development in watch mode
 
 `compose.dev.yaml` is layered on `compose.yaml`. It runs both services from the `dev` target
-(`nest start --watch`, `NODE_ENV=development`); the infrastructure, healthchecks and
+(`nest start --watch`, `NODE_ENV=development`) and the ops console as the Vite dev server
+(still `http://localhost:8080`, with the same `/api` routes); the infrastructure, healthchecks and
 connection settings are the same as above.
 
 ```bash
@@ -247,6 +287,8 @@ pnpm compose:dev down
 | `services/<name>/src/**`                                                                        | The file is copied into the container; Nest recompiles and restarts the app |
 | `packages/common/src/**`, a `package.json`, `pnpm-lock.yaml`, `tsconfig*.json`, `nest-cli.json` | The image is rebuilt and the container recreated                            |
 | `services/<name>/.env`                                                                          | Nothing; run `pnpm compose:dev up -d <service>` to recreate it              |
+| `apps/ops-console/src/**`, `public/**`, `index.html`                                            | The file is copied in; Vite hot-reloads the page                            |
+| `apps/ops-console/package.json`, `vite.config.ts`, `tsconfig.app.json`                          | The image is rebuilt and the container recreated                            |
 
 - Files are copied in, not bind-mounted, so changes are detected reliably on Docker Desktop
   (Windows and macOS). Tests, `dist/` and `node_modules/` are never copied (`.dockerignore`).
@@ -266,7 +308,8 @@ environment is a folder of values files that hold only what differs from product
 infra/k8s/
   charts/
     payops/          webhook-api and ledger-worker: Deployment, Service, autoscaler and
-                     migration Job each (rendered from one `services` map), and the Ingresses
+                     migration Job each (rendered from one `services` map); the ops console
+                     (Deployment, Service, autoscaler); and the Ingresses
     payops-infra/    PostgreSQL, RabbitMQ and Redis as StatefulSets, for environments
                      without managed services
   environments/
@@ -302,7 +345,7 @@ infra/k8s/
   Only `local` has been deployed; the GKE environments render (`helm template`) but their
   clusters, managed services and DNS are planned. The `.example` domains are placeholders.
 
-- **The ops host is off outside `local`:** it has no authentication yet (see the webhook-api
+- **The ops console and its host are off outside `local`** (`opsConsole.enabled`): no authentication yet (see the webhook-api
   and ledger-worker operations endpoints). Turn it on elsewhere only after adding it.
 
 ### Deploy to minikube (local)
@@ -316,8 +359,9 @@ docker build --target runtime -f services/webhook-api/Dockerfile -t payops/webho
 docker build --target migrate -f services/webhook-api/Dockerfile -t payops/webhook-api-migrate:local .
 docker build --target runtime -f services/ledger-worker/Dockerfile -t payops/ledger-worker:local .
 docker build --target migrate -f services/ledger-worker/Dockerfile -t payops/ledger-worker-migrate:local .
+docker build --target runtime -f apps/ops-console/Dockerfile -t payops/ops-console:local .
 minikube image load --overwrite=true payops/webhook-api:local payops/webhook-api-migrate:local `
-  payops/ledger-worker:local payops/ledger-worker-migrate:local
+  payops/ledger-worker:local payops/ledger-worker-migrate:local payops/ops-console:local
 
 # 2. Namespace and the Secret (kept out of git and out of the charts; synthetic values)
 kubectl --context minikube create namespace payops
@@ -350,10 +394,13 @@ Remove-Item $env:TEMP\tls.key, $env:TEMP\ops.key
 pnpm k8s:deploy --env local --context minikube --restart
 
 # 6. Reach the apps through the ingress: providers on webhooks.payops.local (only /webhooks/*),
-#    operations staff on ops.payops.local (/webhook-events, /ledger, /dead-letters).
+#    operations staff on ops.payops.local: the console at /, the API under /api
+#    (/api/webhook-events, /api/ledger, /api/dead-letters).
 minikube tunnel                                           # in a second terminal, as administrator
 curl.exe -k --resolve webhooks.payops.local:443:127.0.0.1 https://webhooks.payops.local/webhooks/acme ...
-curl.exe -k --resolve ops.payops.local:443:127.0.0.1 "https://ops.payops.local/dead-letters?status=pending"
+curl.exe -k --resolve ops.payops.local:443:127.0.0.1 "https://ops.payops.local/api/dead-letters?status=pending"
+# In a browser: add "127.0.0.1 ops.payops.local" to C:\Windows\System32\drivers\etc\hosts,
+# open https://ops.payops.local and accept the self-signed certificate.
 # Or directly, all routes, bypassing the ingress:
 kubectl --context minikube -n payops port-forward svc/webhook-api 3000:3000
 ```
@@ -404,6 +451,12 @@ config.POSTGRES_HOST=...`; everything after `--` goes to `helm upgrade`. Planned
   day at most. Its pods are labelled `<service>-migrate`, so the service's Service never
   routes to them. The TypeORM CLI takes no lock: never run two deploys of one environment
   at once.
+- **Ops console** (`templates/ops-console.yaml`, `opsConsole.enabled`): a Deployment of the
+  nginx image, rolled out and spread like the services. Its nginx forwards `/api/...` to the
+  `webhook-api` and `ledger-worker` Services by name. It runs as uid 101 with a read-only
+  root filesystem; the rendered config (`/etc/nginx/conf.d`) and `/tmp` are `emptyDir`
+  volumes. nginx resolves the Service names at startup: if a Service is ever recreated, restart
+  the console.
 - **PostgreSQL, RabbitMQ and Redis** (`payops-infra`, local only): a StatefulSet each, with
   one pod (`postgres-0`, `rabbitmq-0`, `redis-0`). A deleted pod is re-created with the same
   name and, for Postgres and RabbitMQ, the same PersistentVolumeClaim (`data-postgres-0`,
@@ -424,9 +477,11 @@ config.POSTGRES_HOST=...`; everything after `--` goes to `helm upgrade`. Planned
   makes the name absolute, so the resolver skips the search domains it would otherwise try
   first (pods use `ndots:5`).
 - **Ingress** is the only way in from outside, over HTTPS, on two hosts: the providers' host,
-  path prefix `/webhooks` to webhook-api; and the ops host, `/webhook-events` to webhook-api
-  and `/ledger` and `/dead-letters` to ledger-worker. `/healthz`, `/readyz` and `/metrics`
-  aren't routed on either. A separate ops host so it can get its own protection without
+  path prefix `/webhooks` to webhook-api; and the ops host, everything to the ops console,
+  which serves the app and forwards `/api/webhook-events`, `/api/ledger` and
+  `/api/dead-letters`. `/api` isn't routed in the Ingress itself: GKE's load balancer can't
+  strip the prefix, and paths like `/ledger` would clash with the console's own routes.
+  The services' `/healthz`, `/readyz` and `/metrics` aren't reachable on either host. A separate ops host so it can get its own protection without
   touching provider traffic. `ingress.className` picks the controller: `nginx` on minikube
   (the `ingress` addon, ingress-nginx, retired upstream, local use only, plus
   `minikube tunnel`); `gce` on GKE, which creates a Google Application Load Balancer,
@@ -460,15 +515,16 @@ config.POSTGRES_HOST=...`; everything after `--` goes to `helm upgrade`. Planned
 
 ### Autoscaling
 
-`templates/hpa.yaml` scales each service between `autoscaling.minReplicas` and
+`templates/hpa.yaml` scales each service (and `templates/ops-console.yaml` the console) between `autoscaling.minReplicas` and
 `maxReplicas` (per environment, table above):
 
 | App           | Scales up when either is exceeded                                            |
 | ------------- | ---------------------------------------------------------------------------- |
 | webhook-api   | average CPU 70% of the 100m request; average memory 80% of the 128Mi request |
 | ledger-worker | the same                                                                     |
+| ops-console   | average CPU 70% of the 20m request; average memory 80% of the 32Mi request   |
 
-Both use a HorizontalPodAutoscaler, which needs metrics-server (local step 3; built into GKE).
+All use a HorizontalPodAutoscaler, which needs metrics-server (local step 3; built into GKE).
 
 - **Two metrics.** The HPA computes a pod count for each metric and uses the higher, so either
   one can scale up, and it scales down only when both allow it.
@@ -528,8 +584,8 @@ Both use a HorizontalPodAutoscaler, which needs metrics-server (local step 3; bu
 
 ### Operations endpoints
 
-For operations staff, served on the ops host (`ops.payops.local`, see Kubernetes above), never
-on the providers' host. **No authentication yet**: add it before exposing the ops host beyond a
+For operations staff, served on the ops host under `/api` (`https://ops.payops.local/api/...`,
+through the ops console's nginx; see Kubernetes above), never on the providers' host. **No authentication yet**: add it before exposing the ops host beyond a
 local cluster.
 
 | Endpoint                          | Does                                                                                     |
@@ -639,7 +695,8 @@ never lost, no tight loop.
 
 ### Operations endpoints
 
-Served on the ops host (`ops.payops.local`) with **no authentication yet**, like webhook-api's.
+Served on the ops host under `/api` (`https://ops.payops.local/api/...`) with **no authentication
+yet**, like webhook-api's.
 
 | Endpoint                                     | Returns                                                                        |
 | -------------------------------------------- | ------------------------------------------------------------------------------ |

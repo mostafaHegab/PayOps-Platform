@@ -1,0 +1,201 @@
+{{- /*
+The ops console (values: opsConsole): nginx serving the built React app and forwarding
+/api/webhook-events, /api/ledger and /api/dead-letters to the webhook-api and ledger-worker
+Services (apps/ops-console/nginx). Reached only through the ops Ingress (ingress.yaml).
+
+Separate from deployment.yaml, which is shaped for the Node services (shared config,
+Secrets, APP_ENV, uid 1000, migrations): the console needs none of that. Rollout, spread,
+probes and the autoscaler follow the services' settings; the reasons are in deployment.yaml
+and hpa.yaml.
+
+nginx finds the services by their Service names (the image's defaults
+http://webhook-api:3000 and http://ledger-worker:3001; the namespace is a DNS search
+domain), resolved once at startup. The Services exist for as long as the release does, so
+the names always resolve; if a Service is recreated with a new IP, restart the console.
+*/}}
+{{- if .Values.opsConsole.enabled }}
+{{- $registry := required "global.image.registry is required (e.g. --set global.image.registry=...)" .Values.global.image.registry }}
+{{- $tag := required "global.image.tag is required (e.g. --set global.image.tag=<git sha>)" .Values.global.image.tag }}
+{{- $console := .Values.opsConsole }}
+{{- $scaling := $console.autoscaling }}
+{{- if gt (int $scaling.minReplicas) (int $scaling.maxReplicas) }}
+{{- fail (printf "opsConsole.autoscaling: minReplicas (%v) is above maxReplicas (%v)" $scaling.minReplicas $scaling.maxReplicas) }}
+{{- end }}
+{{- range $service := list "webhook-api" "ledger-worker" }}
+{{- if not (hasKey $.Values.services $service) }}
+{{- fail (printf "opsConsole forwards /api to %s, which is not in services" $service) }}
+{{- end }}
+{{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ops-console
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: ops-console
+    app.kubernetes.io/part-of: payops
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+    helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version }}
+spec:
+  # No replicas: the autoscaler below owns the count.
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ops-console
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  minReadySeconds: 15
+  progressDeadlineSeconds: 180
+  revisionHistoryLimit: 5
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ops-console
+        app.kubernetes.io/part-of: payops
+        app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/managed-by: {{ .Release.Service }}
+        helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version }}
+      {{- with .Values.global.restartedAt }}
+      annotations:
+        kubectl.kubernetes.io/restartedAt: {{ . | quote }}
+      {{- end }}
+    spec:
+      automountServiceAccountToken: false
+      # Without this, Kubernetes adds WEBHOOK_API_PORT=tcp://... and the like for every Service
+      # in the namespace. Not read by nginx, but noise in the environment.
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101 # the nginx-unprivileged image's `nginx` user
+        runAsGroup: 101
+        seccompProfile:
+          type: RuntimeDefault
+      terminationGracePeriodSeconds: 30
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: ops-console
+        {{- if .Values.global.spreadOverZones }}
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: ops-console
+        {{- end }}
+      containers:
+        - name: ops-console
+          image: {{ $registry }}/ops-console:{{ $tag }}
+          imagePullPolicy: {{ .Values.global.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ $console.port }}
+          {{- if $console.preStopSleepSeconds }}
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: {{ $console.preStopSleepSeconds }}
+          {{- end }}
+          # nginx starts in well under a second: no startup probe needed.
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 2
+          resources:
+            {{- toYaml $console.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          # The only writable paths, scratch volumes that live and die with the pod: the
+          # entrypoint writes the rendered config to conf.d, and nginx keeps its pid file and
+          # request buffers in /tmp.
+          volumeMounts:
+            - name: nginx-conf
+              mountPath: /etc/nginx/conf.d
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: nginx-conf
+          emptyDir: { sizeLimit: 1Mi }
+        - name: tmp
+          emptyDir: { sizeLimit: 64Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ops-console
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: ops-console
+    app.kubernetes.io/part-of: payops
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+    helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version }}
+spec:
+  selector:
+    app.kubernetes.io/name: ops-console
+  ports:
+    - name: http
+      port: {{ $console.port }}
+      targetPort: http
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: ops-console
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: ops-console
+    app.kubernetes.io/part-of: payops
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+    helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: ops-console
+  minReplicas: {{ $scaling.minReplicas }}
+  maxReplicas: {{ $scaling.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ $scaling.targetCPUUtilization }}
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: {{ $scaling.targetMemoryUtilization }}
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      policies:
+        - type: Pods
+          value: 2
+          periodSeconds: 30
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+        - type: Pods
+          value: 1
+          periodSeconds: 60
+{{- end }}

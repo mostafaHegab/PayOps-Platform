@@ -2,8 +2,9 @@
 The two ways in from outside, over HTTPS, one host each (values: ingress.webhooks/ops):
 - webhook-api: providers -> load balancer -> Ingress controller -> Service webhook-api ->
   a ready pod. Only /webhooks.
-- ops: operations staff. /webhook-events -> webhook-api; /ledger, /dead-letters ->
-  ledger-worker. Off unless ingress.ops.enabled (no authentication yet; see values.yaml).
+- ops: operations staff. Everything -> ops-console, whose nginx serves the app and forwards
+  /api/webhook-events to webhook-api and /api/ledger, /api/dead-letters to ledger-worker.
+  Off unless opsConsole.enabled (no authentication yet; see values.yaml).
 
 An Ingress is only routing rules; a controller (ingress.className) turns them into a load
 balancer: gce on GKE; on minikube the `ingress` addon (ingress-nginx, retired upstream,
@@ -23,14 +24,15 @@ GKE ManagedCertificate (gkeManagedCertificates). One of them is required.
 {{- range $name, $svc := .Values.services }}
 {{- $_ := set $ports $name $svc.port }}
 {{- end }}
+{{- $_ := set $ports "ops-console" .Values.opsConsole.port }}
 {{- $hosts := list (dict "name" "webhook-api" "values" $ingress.webhooks "key" "webhooks"
   "paths" (list (dict "path" "/webhooks" "service" "webhook-api"))) }}
-{{- if $ingress.ops.enabled }}
+{{- if .Values.opsConsole.enabled }}
+{{- /* One path: routing /api in the Ingress would need a rewrite (/api/ledger -> /ledger),
+which GKE's load balancer can't do, and paths like /ledger would clash with the console's
+own client-side routes. */}}
 {{- $hosts = append $hosts (dict "name" "ops" "values" $ingress.ops "key" "ops"
-  "paths" (list
-    (dict "path" "/webhook-events" "service" "webhook-api")
-    (dict "path" "/ledger" "service" "ledger-worker")
-    (dict "path" "/dead-letters" "service" "ledger-worker"))) }}
+  "paths" (list (dict "path" "/" "service" "ops-console"))) }}
 {{- end }}
 {{- range $hosts }}
 {{- $host := required (printf "ingress.%s.host is required" .key) .values.host }}
