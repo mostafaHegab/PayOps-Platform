@@ -74,16 +74,17 @@ Node 26 LTS, pnpm workspaces, Nx (package-based) for task running and caching.
 
 ```bash
 pnpm install                  # install all workspace deps
-pnpm compose:infra up -d                        # postgres + redis + rabbitmq
+pnpm compose:infra                              # postgres + redis + rabbitmq (detached, waits until healthy)
 pnpm migration:run webhook-api                  # app name required; also migration:show / migration:revert
 pnpm migration:generate webhook-api <Name>      # diff entities vs database -> services/webhook-api/migrations/<Name>
-pnpm compose --profile postgres up -d           # one infra service
-pnpm compose --profile postgres --profile redis up -d
-pnpm compose:app up -d --build                  # everything (infra + apps, production images)
-pnpm compose:dev up --build --watch             # everything, apps in watch mode
-pnpm compose down                               # stop; named volumes (data) are kept
-pnpm compose down -v                            # stop and delete the data volumes
-# bare `pnpm compose up` starts nothing — at least one profile must be active
+pnpm compose:up                                 # everything (infra + apps, production images), rebuilt, waits until healthy
+pnpm compose:up webhook-api                     # one app and its dependencies
+pnpm compose:dev                                # everything, apps in watch mode (foreground; Ctrl+C stops)
+pnpm compose:ps                                 # status of every container
+pnpm compose:logs [service]                     # follow logs (last 100 lines)
+pnpm compose:down                               # stop everything (any profile, dev too); named volumes (data) are kept
+pnpm compose:reset                              # stop and delete the data volumes
+pnpm compose --profile postgres up -d           # anything else: plain docker compose (bare `up` starts nothing; pick a profile)
 pnpm dev                      # all services in watch mode
 pnpm start                    # build, then run all services from dist
 pnpm build                    # nx run-many -t build

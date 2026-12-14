@@ -9,7 +9,7 @@
 // The app name is required (the @payops/ scope is optional): migrations change a database,
 // so they never run for "everything" by accident. It runs the app's own `migration:<command>`
 // script with pnpm, which reads that app's .env, so the database must be reachable
-// (`pnpm compose:infra up -d`). Unknown apps, or apps without migrations, fail with a list.
+// (`pnpm compose:infra`). Unknown apps, or apps without migrations, fail with a list.
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';

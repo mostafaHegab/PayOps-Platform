@@ -1,13 +1,15 @@
 # Local stack: webhook-api, ledger-worker, ops-console, PostgreSQL, Redis, RabbitMQ.
-# Services are tagged with profiles so you can start only what you need:
+# Services are tagged with profiles so you can start only what you need. The package.json
+# scripts pick the profiles for you:
 #
-#   pnpm compose:infra up -d                   # postgres + redis + rabbitmq
+#   pnpm compose:infra                         # postgres + redis + rabbitmq, waits until healthy
+#   pnpm compose:up                            # everything (infra + apps), rebuilt, waits until healthy
+#   pnpm compose:up webhook-api                # one app and what it depends on
+#   pnpm compose:ps / compose:logs [service] / compose:down / compose:reset
+#
+# Anything else: pnpm compose <args>, which is plain `docker compose`. Bare
+# `pnpm compose up` starts nothing: at least one profile must be active, e.g.
 #   pnpm compose --profile postgres up -d      # postgres only
-#   pnpm compose --profile postgres --profile redis up -d
-#   pnpm compose:app up -d --build             # everything (infra + apps)
-#
-# (pnpm compose:infra / compose:app are defined in package.json)
-# Bare `pnpm compose up` starts nothing: at least one profile must be active.
 #
 # Synthetic, local-only credentials. Override any ${VAR:-default} below from a git-ignored
 # .env file in the repo root (Compose reads it automatically for interpolation).

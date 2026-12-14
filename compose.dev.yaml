@@ -2,8 +2,9 @@
 # `dev` target). Layered on compose.yaml, which still defines the infrastructure,
 # healthchecks and connection settings; this file only overrides what differs.
 #
-#   docker compose -f compose.yaml -f compose.dev.yaml up --build --watch
-#   docker compose -f compose.yaml -f compose.dev.yaml down
+#   pnpm compose:dev    # = docker compose -f compose.yaml -f compose.dev.yaml
+#                       #   --profile infra --profile app up --build --watch
+#   pnpm compose:down
 #
 # Compose watch (`develop.watch`) copies changed files into the running container instead of
 # bind-mounting the source. Inside the container they are ordinary file writes, so Nest's

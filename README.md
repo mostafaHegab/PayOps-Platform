@@ -36,7 +36,7 @@ Requirements: Node.js 26 (see `.nvmrc`) and pnpm 12.
 pnpm install
 cp services/webhook-api/.env.example services/webhook-api/.env     # synthetic values only
 cp services/ledger-worker/.env.example services/ledger-worker/.env
-pnpm compose:infra up -d   # infrastructure only (see Compose below)
+pnpm compose:infra         # infrastructure only (see Compose below)
 pnpm migration:run webhook-api   # create/update webhook-api's tables
 pnpm migration:run ledger-worker # and the ledger's
 pnpm dev                         # or one service: pnpm dev webhook-api
@@ -218,15 +218,16 @@ dependencies report healthy.
 ```bash
 cp services/webhook-api/.env.example services/webhook-api/.env     # if not done yet
 cp services/ledger-worker/.env.example services/ledger-worker/.env
-pnpm compose:app up -d --build
-pnpm compose ps                              # wait until every STATUS shows (healthy)
-pnpm compose logs -f webhook-api
-pnpm compose down                            # keeps data; `down -v` also deletes the volumes
+pnpm compose:up                              # build, start detached, wait until all are healthy
+pnpm compose:ps                              # status of every container
+pnpm compose:logs webhook-api                # follow logs (all services without a name)
+pnpm compose:down                            # stop and remove the containers; keeps data
+pnpm compose:reset                           # the same, and deletes the data volumes
 
-# Selective startup (profiles):
-pnpm compose:infra up -d                     # postgres + redis + rabbitmq
-pnpm compose --profile postgres up -d        # one service
-pnpm compose --profile postgres --profile redis up -d
+# Selective startup:
+pnpm compose:infra                           # postgres + redis + rabbitmq
+pnpm compose:up webhook-api                  # one app and what it depends on (infra)
+pnpm compose --profile postgres up -d        # one infrastructure service (plain docker compose)
 ```
 
 | Service       | Container              | Host address                                                                | Healthcheck                                    |
@@ -276,8 +277,8 @@ pnpm compose --profile postgres --profile redis up -d
 connection settings are the same as above.
 
 ```bash
-pnpm compose:dev up --build --watch   # infra + apps, apps in watch mode
-pnpm compose:dev down
+pnpm compose:dev    # infra + apps, apps in watch mode; runs in the foreground, Ctrl+C stops
+pnpm compose:down   # remove the containers (from another terminal, or after Ctrl+C)
 ```
 
 `--watch` keeps the stack in sync with your files:
@@ -286,7 +287,7 @@ pnpm compose:dev down
 | ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
 | `services/<name>/src/**`                                                                        | The file is copied into the container; Nest recompiles and restarts the app |
 | `packages/common/src/**`, a `package.json`, `pnpm-lock.yaml`, `tsconfig*.json`, `nest-cli.json` | The image is rebuilt and the container recreated                            |
-| `services/<name>/.env`                                                                          | Nothing; run `pnpm compose:dev up -d <service>` to recreate it              |
+| `services/<name>/.env`                                                                          | Nothing; Ctrl+C and run `pnpm compose:dev` again to recreate it             |
 | `apps/ops-console/src/**`, `public/**`, `index.html`                                            | The file is copied in; Vite hot-reloads the page                            |
 | `apps/ops-console/package.json`, `vite.config.ts`, `tsconfig.app.json`                          | The image is rebuilt and the container recreated                            |
 
@@ -296,8 +297,8 @@ pnpm compose:dev down
   services may take up to two minutes to report healthy.
 - The dev stack uses the same container names and volumes as the production-image stack;
   run one at a time.
-- To avoid repeating `-f`, set `COMPOSE_FILE=compose.yaml:compose.dev.yaml` (use `;` as the
-  separator on Windows) in your shell or in the git-ignored root `.env`.
+- `compose:ps`, `compose:logs` and `compose:down` work for the dev stack too. For other
+  commands on it, pass both files: `pnpm compose -f compose.yaml -f compose.dev.yaml <command>`.
 
 ## Kubernetes (Helm)
 
@@ -621,7 +622,7 @@ local cluster.
 Integration tests run against the Compose infrastructure (migrations applied):
 
 ```bash
-pnpm compose:infra up -d
+pnpm compose:infra
 pnpm migration:run webhook-api
 pnpm test:integration webhook-api
 ```
@@ -734,7 +735,7 @@ pnpm test:integration ledger-worker
 
 Each service owns its schema. Migrations live in `services/<name>/migrations/` and run from
 the CLI, never at app startup. They read the service's `.env`, so PostgreSQL must be running
-(`pnpm compose:infra up -d`). In
+(`pnpm compose:infra`). In
 Kubernetes the same command runs in a Job from the service's `migrate` image, where the
 settings come from the environment instead of `.env` (see Kubernetes above).
 
