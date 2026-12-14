@@ -1,7 +1,8 @@
-# CI: lint, type-check and unit-test the projects a pull request affects.
+# CI: lint, type-check and unit-test the projects a pull request affects, and check that their
+# committed OpenAPI specs are current.
 #
-# The same three checks as the pre-push hook (scripts/pre-push.mjs), on a clean machine, so
-# nothing depends on a developer's local state or hook. Only affected projects run (Nx's
+# lint, typecheck and test are the same checks as the pre-push hook (scripts/pre-push.mjs), on
+# a clean machine, so nothing depends on a developer's local state or hook. Only affected projects run (Nx's
 # project graph): a change inside one service checks that service; a change in
 # packages/common checks it and every service that depends on it; a change to the lockfile,
 # nx.json or tsconfig.base.json checks everything. Integration tests (Postgres, RabbitMQ) and
@@ -44,7 +45,7 @@ jobs:
       # Let the other checks finish when one fails, so one run shows every problem.
       fail-fast: false
       matrix:
-        task: [lint, typecheck, test]
+        task: [lint, typecheck, test, openapi]
     steps:
       # GitHub checks out a merge of the pull request into its target branch. Full history
       # (fetch-depth: 0, default 1), so the target branch's commit is there for Nx to diff
@@ -89,3 +90,18 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           TASK: ${{ matrix.task }}
         run: pnpm nx affected -t "$TASK" --base="$BASE_SHA" --head=HEAD --output-style=static
+
+      # The openapi task just rewrote services/<service>/openapi.json from the code. If that
+      # changed a committed spec (or created one git doesn't track yet), the pull request
+      # changed the API without re-exporting it: fail and show the difference. --porcelain
+      # lists modified and untracked files alike; plain `git diff` would miss untracked ones.
+      - name: Check the committed OpenAPI specs are up to date
+        if: matrix.task == 'openapi'
+        run: |
+          changed="$(git status --porcelain -- 'services/*/openapi.json')"
+          if [ -n "$changed" ]; then
+            echo "::error::OpenAPI specs are out of date. Run \`pnpm openapi\` and commit the result."
+            echo "$changed"
+            git diff -- 'services/*/openapi.json'
+            exit 1
+          fi
