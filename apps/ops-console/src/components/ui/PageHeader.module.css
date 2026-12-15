@@ -1,0 +1,30 @@
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  margin-bottom: 20px;
+}
+
+.header h1 {
+  margin: 0 0 4px;
+}
+
+.toolbar {
+  position: relative; /* what the filter panel is placed in */
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  max-width: 480px; /* a custom range goes on a second row, not below the title */
+}
+
+@media (max-width: 720px) {
+  .toolbar {
+    justify-content: flex-start;
+    width: 100%;
+    max-width: none;
+  }
+}

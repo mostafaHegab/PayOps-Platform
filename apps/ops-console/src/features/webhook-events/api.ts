@@ -27,7 +27,15 @@ export interface WebhookEventsPageResult {
   nextCursor: string | null;
 }
 
-/** Query parameters of the list. Axios leaves out the ones that are undefined. */
+/** Number of events matching the filters. */
+export interface WebhookEventStats {
+  total: number;
+  succeeded: number;
+  failed: number;
+  pending: number;
+}
+
+/** Query parameters of the list and the statistics. Axios leaves out the ones that are undefined. */
 export interface WebhookEventFilters {
   provider?: string;
   merchantId?: string;
@@ -47,6 +55,14 @@ export async function getWebhookEvents(
   const response = await api.get<WebhookEventsPageResult>('/webhook-events', {
     params: { ...filters, cursor },
   });
+  return response.data;
+}
+
+/** Counts the events matching the filters, per status. */
+export async function getWebhookEventStats(
+  filters: WebhookEventFilters,
+): Promise<WebhookEventStats> {
+  const response = await api.get<WebhookEventStats>('/webhook-events/stats', { params: filters });
   return response.data;
 }
 

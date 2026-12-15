@@ -1,0 +1,73 @@
+.control {
+  height: 38px;
+  padding: 0 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-small);
+  background: var(--color-surface);
+  color: var(--color-heading);
+  font: inherit;
+  font-size: 14px;
+}
+
+/* The two dates of a custom range: a second row of the toolbar. */
+.dates {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: inherit; /* the toolbar's: right, or left on phones */
+  order: 1;
+  gap: 8px;
+}
+
+/* ---- The Filters panel, below the toolbar ---- */
+
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+}
+
+.panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 6;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  width: 420px;
+  max-width: 100vw;
+  padding: 16px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-surface);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.3);
+}
+
+.field {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.field .control {
+  width: 100%;
+  background: var(--color-bg);
+}
+
+.actions {
+  display: flex;
+  grid-column: 1 / -1;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* The toolbar takes the whole width here, and so does the panel. */
+@media (max-width: 720px) {
+  .panel {
+    left: 0;
+    width: auto;
+  }
+}

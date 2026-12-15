@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { OperationBadge } from '../../components/ui/OperationBadge';
 import styles from '../../components/ui/Table.module.css';
 import { formatDateTime, formatMoney } from '../../lib/format';
@@ -7,6 +7,7 @@ import { StatusBadge } from './StatusBadge';
 
 /** The list of events. Clicking a row opens that event's page. */
 export function WebhookEventsTable({ events }: { events: WebhookEvent[] }) {
+  const { search } = useLocation();
   return (
     <div className={styles.scroll}>
       <table className={styles.table}>
@@ -29,8 +30,9 @@ export function WebhookEventsTable({ events }: { events: WebhookEvent[] }) {
               <td>{formatDateTime(event.receivedAt)}</td>
               <td>{event.provider}</td>
               <td>
-                {/* The CSS stretches this link over the whole row. */}
-                <Link className={styles.open} to={`/webhook-events/${event.id}`}>
+                {/* The CSS stretches this link over the whole row. `state` tells the next
+                    page which filters to go back to. */}
+                <Link className={styles.open} to={`/webhook-events/${event.id}`} state={{ search }}>
                   {event.eventId}
                 </Link>
               </td>

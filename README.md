@@ -65,17 +65,22 @@ shared between them (`public/theme.js`). `/dashboard` links to the other two. Re
 through one axios instance (`src/lib/api.ts`) with a 22 s timeout; there is no caching, no
 automatic retries and no authentication yet.
 
+Both list pages have the same toolbar at the top right: a date range (ready-made ones such as
+Today and Last 7 days, or two dates), a **Filters** menu and **Refresh**. The choices are kept in
+the URL (`?range=7d&status=failed`). IDs match exactly, and days are in the browser's time zone.
+
 `/dashboard/webhook-events` lists the stored webhook events, newest first:
 
-- The filters match IDs exactly. Dates are days in the browser's time zone.
+- It opens on the last 7 days.
+- Cards count the events matching the filters: total, succeeded, failed and pending.
 - A row opens the event's page (`/dashboard/webhook-events/:id`) with its metadata and a
   **Replay event** button.
 
 `/dashboard/ledger-accounts` shows the ledger, read-only:
 
-- It opens on the latest ledger transactions of every merchant. Searching for a merchant ID
-  (exact match, kept in the URL as `?merchantId=`) shows that merchant's account balances and
-  transactions. There is no list of all accounts, because the ledger API has none.
+- It opens on the latest ledger transactions of every merchant. Filtering by a merchant ID also
+  shows that merchant's current account balances, which the date and operation filters don't
+  change. There is no list of all accounts, because the ledger API has none.
 - Balances are shown as a debit or credit amount and who owes whom, not as signed numbers.
 - A row opens the transaction's page (`/dashboard/ledger-accounts/transactions/:id`) with its
   postings and the debit and credit totals.
@@ -615,6 +620,7 @@ local cluster.
 | Endpoint                          | Does                                                                                     |
 | --------------------------------- | ---------------------------------------------------------------------------------------- |
 | `GET /webhook-events`             | `200 {"items":[...],"nextCursor":"..."}`, newest first, without `metadata`               |
+| `GET /webhook-events/stats`       | `200 {"total","succeeded","failed","pending"}`: events matching the list's filters       |
 | `GET /webhook-events/:id`         | `200` one event with `metadata`; `404` unknown id; `400` id not a UUID                   |
 | `POST /webhook-events`            | Creates an event the provider never delivered: `201 {"id","published"}`; `409` if stored |
 | `POST /webhook-events/:id/replay` | Publishes a stored event again: `202 {"messageId"}`; `404`; `422` if it moves no money   |
@@ -623,6 +629,8 @@ local cluster.
   `operation`, `status`, `source` (`provider` or `manual`), `receivedFrom` (inclusive) and
   `receivedTo` (exclusive), as ISO 8601 times. `limit` is 1 to 100 (default 20). Invalid
   values answer `400`.
+- **Statistics** take the same filters and are counted per request, so the cost grows with the
+  range: without `receivedFrom` the whole table is read.
 - **Cursor pagination:** pass `nextCursor` back as `cursor` (with the same filters) until it
   is `null`. Pages are ordered by `(received_at, id)` descending and continue after the
   last row of the previous page (keyset pagination, served by the index on those two

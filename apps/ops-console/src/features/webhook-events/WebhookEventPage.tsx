@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useLocation, useParams } from 'react-router';
 import { Button } from '../../components/ui/Button';
 import { Card, Field } from '../../components/ui/Card';
 import cardStyles from '../../components/ui/Card.module.css';
@@ -17,6 +17,8 @@ import styles from './WebhookEventPage.module.css';
 export function WebhookEventPage() {
   // The :id part of the URL. The route always has one; '' only satisfies TypeScript.
   const { id = '' } = useParams();
+  // Set by the link in the table; null when the page was opened from its URL.
+  const state = useLocation().state as { search?: string } | null;
   const [event, setEvent] = useState<WebhookEventDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -45,7 +47,7 @@ export function WebhookEventPage() {
 
   return (
     <>
-      <Link className={cardStyles.back} to="/webhook-events">
+      <Link className={cardStyles.back} to={`/webhook-events${state?.search ?? ''}`}>
         ← Back to webhook events
       </Link>
 

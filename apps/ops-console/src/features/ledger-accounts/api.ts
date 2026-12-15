@@ -44,6 +44,14 @@ export interface LedgerTransactionsPageResult {
   nextCursor: string | null;
 }
 
+/** Query parameters of the list. Axios leaves out the ones that are undefined. */
+export interface LedgerFilters {
+  merchantId?: string;
+  operation?: string;
+  createdFrom?: string;
+  createdTo?: string;
+}
+
 /** Gets a merchant's accounts with their balances. Empty for a merchant the ledger doesn't know. */
 export async function getMerchantBalances(merchantId: string): Promise<AccountBalance[]> {
   const response = await api.get<{ accounts: AccountBalance[] }>(
@@ -52,13 +60,13 @@ export async function getMerchantBalances(merchantId: string): Promise<AccountBa
   return response.data.accounts;
 }
 
-/** Gets one page of transactions, newest first: one merchant's, or everyone's without an id. */
+/** Gets one page of transactions, newest first. */
 export async function getLedgerTransactions(
-  merchantId?: string,
+  filters: LedgerFilters,
   cursor?: string,
 ): Promise<LedgerTransactionsPageResult> {
   const response = await api.get<LedgerTransactionsPageResult>('/ledger/transactions', {
-    params: { merchantId, cursor },
+    params: { ...filters, cursor },
   });
   return response.data;
 }

@@ -1,0 +1,68 @@
+.cards {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  margin: 0 0 20px;
+}
+
+@media (max-width: 900px) {
+  .cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.card {
+  padding: 16px 20px;
+  border: 1px solid var(--color-border);
+  border-top: 4px solid var(--tone);
+  border-radius: 12px;
+  background: linear-gradient(
+    160deg,
+    color-mix(in srgb, var(--tone) 12%, var(--color-surface)),
+    var(--color-surface) 60%
+  );
+  box-shadow: var(--shadow);
+  font-size: 14px;
+}
+
+.total {
+  --tone: var(--color-info);
+}
+
+.succeeded {
+  --tone: var(--color-accent);
+}
+
+.failed {
+  --tone: var(--color-danger);
+}
+
+.pending {
+  --tone: var(--color-warning);
+}
+
+.card dt {
+  font-weight: 600;
+}
+
+.card dd {
+  margin: 0;
+}
+
+.value {
+  color: var(--color-heading);
+  font-size: 1.9rem;
+  font-weight: 700;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+
+.share {
+  min-height: 1.6em; /* the card keeps its height before the numbers arrive */
+  font-size: 13px;
+}
+
+.error {
+  margin-bottom: 20px;
+  color: var(--color-danger);
+}

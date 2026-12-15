@@ -1,52 +1,48 @@
-import type { FormEvent } from 'react';
-import { useLocation, useSearchParams } from 'react-router';
+import { DateRangePicker } from '../../components/filters/DateRangePicker';
+import { SelectField, TextField } from '../../components/filters/fields';
+import { FilterMenu } from '../../components/filters/FilterMenu';
 import { Button } from '../../components/ui/Button';
-import styles from './LedgerAccountsPage.module.css';
+import { PageHeader } from '../../components/ui/PageHeader';
+import { readDateRange, toTimes } from '../../lib/dateRange';
+import { useUrlFilters } from '../../lib/useUrlFilters';
 import { LedgerResults } from './LedgerResults';
 
-/** The ledger page: a merchant search, and the balances and transactions it finds. */
+// The operations that move money; the ledger has no others.
+const operations = ['purchase', 'capture', 'refund', 'chargeback'];
+
+/** The ledger page: the filters, one merchant's balances, and the transactions. */
 export function LedgerAccountsPage() {
-  // The search is in the URL (?merchantId=...), not in state, so reload, back and shared
-  // links keep it.
-  const [searchParams, setSearchParams] = useSearchParams();
-  const location = useLocation();
-  const merchantId = searchParams.get('merchantId') ?? '';
-
-  function show(id: string) {
-    // Showing the same merchant again must not add a step to the browser's history.
-    setSearchParams(id ? { merchantId: id } : {}, { replace: id === merchantId });
-  }
-
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); // the browser would reload the page
-    show(String(new FormData(event.currentTarget).get('merchantId')).trim());
-  }
+  const { params, key, update } = useUrlFilters();
+  const range = readDateRange(params, 'all');
+  const times = toTimes(range);
+  const menuFilters = {
+    merchantId: params.get('merchantId') ?? undefined,
+    operation: params.get('operation') ?? undefined,
+  };
 
   return (
     <>
-      <div className={styles.heading}>
-        <div>
-          <h1>Ledger accounts</h1>
-          <p>Merchant balances and the transactions behind them.</p>
-        </div>
-        <Button onClick={() => show(merchantId)}>Refresh</Button>
-      </div>
+      <PageHeader
+        title="Ledger accounts"
+        description="Merchant balances and the transactions behind them."
+      >
+        <DateRangePicker value={range} onChange={update} />
+        <FilterMenu count={Object.values(menuFilters).filter(Boolean).length} onApply={update}>
+          <TextField label="Merchant ID" name="merchantId" value={params.get('merchantId')} />
+          <SelectField
+            label="Operation"
+            name="operation"
+            value={params.get('operation')}
+            options={operations}
+          />
+        </FilterMenu>
+        <Button onClick={() => update({})}>Refresh</Button>
+      </PageHeader>
 
-      {/* A new key makes a new form, so the box follows the URL when the user goes back. */}
-      <form key={merchantId} className={styles.search} onSubmit={handleSubmit}>
-        <label>
-          Merchant ID
-          <input name="merchantId" maxLength={128} defaultValue={merchantId} />
-        </label>
-        <Button type="submit" variant="primary">
-          Search
-        </Button>
-        {merchantId && <Button onClick={() => show('')}>Clear</Button>}
-      </form>
-
-      {/* location.key changes on every navigation, even to the same URL. React then starts the
-          results over: empty, loading, and ignoring a late answer to the previous search. */}
-      <LedgerResults key={location.key} merchantId={merchantId} />
+      <LedgerResults
+        key={key}
+        initialFilters={{ ...menuFilters, createdFrom: times.from, createdTo: times.to }}
+      />
     </>
   );
 }

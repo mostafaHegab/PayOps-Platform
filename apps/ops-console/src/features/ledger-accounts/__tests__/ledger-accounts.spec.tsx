@@ -75,32 +75,39 @@ it.each([
 it('opens on all transactions, without balances', async () => {
   open();
   await screen.findByText('evt_1');
-  screen.getByText(/Search for a merchant/);
-  expect(getLedgerTransactions).toHaveBeenCalledExactlyOnceWith(undefined);
+  screen.getByText(/Filter by a merchant ID/);
+  expect(getLedgerTransactions).toHaveBeenCalledExactlyOnceWith({});
   expect(getMerchantBalances).not.toHaveBeenCalled();
 });
 
-it('searches for a merchant, and Clear shows everyone again', async () => {
+/** Filters by a merchant, as a user does. */
+async function filterByMerchant(id: string) {
+  await userEvent.click(screen.getByText(/^Filters/));
+  await userEvent.type(screen.getByLabelText('Merchant ID'), `${id}{Enter}`);
+}
+
+it('filters by merchant, and Clear shows everyone again', async () => {
   open();
-  await userEvent.type(screen.getByLabelText('Merchant ID'), ' mrc_1001 {Enter}');
+  await filterByMerchant(' mrc_1001 ');
   await screen.findByText('$75.00'); // no minus sign: the badge says credit
   screen.getByText('credit');
   screen.getByText(/We owe the merchant · 1 posting$/);
   expect(getMerchantBalances).toHaveBeenCalledWith('mrc_1001');
-  expect(getLedgerTransactions).toHaveBeenLastCalledWith('mrc_1001');
+  expect(getLedgerTransactions).toHaveBeenLastCalledWith({ merchantId: 'mrc_1001' });
 
+  await userEvent.click(screen.getByText('Filters (1)'));
   await userEvent.click(screen.getByText('Clear'));
   await screen.findByText(/all merchants/);
   expect(screen.queryByText('$75.00')).toBeNull();
-  expect(screen.getByLabelText<HTMLInputElement>('Merchant ID').value).toBe('');
+  screen.getByText('Filters');
 });
 
-it('ignores the late answer to an earlier search', async () => {
+it('ignores the late answer to an earlier filter', async () => {
   let answer: (page: api.LedgerTransactionsPageResult) => void = () => {};
   const late = new Promise<api.LedgerTransactionsPageResult>((resolve) => (answer = resolve));
   getLedgerTransactions.mockReturnValueOnce(late);
   open();
-  await userEvent.type(screen.getByLabelText('Merchant ID'), 'mrc_1001{Enter}');
+  await filterByMerchant('mrc_1001');
   await screen.findByText('evt_1');
   // act waits until React has handled the answer.
   await act(async () => {
@@ -121,27 +128,40 @@ it("adds the merchant's next page below the first", async () => {
   await userEvent.click(await screen.findByText('Load more'));
   await screen.findByText('evt_2');
   screen.getByText('evt_1');
-  expect(getLedgerTransactions).toHaveBeenLastCalledWith('mrc_1001', 'page2');
+  expect(getLedgerTransactions).toHaveBeenLastCalledWith({ merchantId: 'mrc_1001' }, 'page2');
 });
 
-it('says when a merchant has no entries', async () => {
+it('filters the transactions by date and operation, but not the balances', async () => {
+  open('/ledger-accounts?merchantId=mrc_1001&operation=refund&range=yesterday');
+  await screen.findByText('Current balances');
+  expect(getLedgerTransactions).toHaveBeenLastCalledWith({
+    merchantId: 'mrc_1001',
+    operation: 'refund',
+    // Any two times; dateRange.spec.ts checks the values.
+    createdFrom: expect.any(String) as string,
+    createdTo: expect.any(String) as string,
+  });
+  expect(getMerchantBalances).toHaveBeenCalledExactlyOnceWith('mrc_1001');
+});
+
+it('says when there are no transactions', async () => {
   getMerchantBalances.mockResolvedValue([]);
   getLedgerTransactions.mockResolvedValue({ items: [], nextCursor: null });
   open('/ledger-accounts?merchantId=mrc_x');
-  await screen.findByText('No ledger entries for mrc_x.');
+  await screen.findByText(/No transactions found/);
 });
 
 it('shows an error, and Refresh tries again', async () => {
   getMerchantBalances.mockRejectedValueOnce(new Error('down'));
   open('/ledger-accounts?merchantId=mrc_1001');
   await screen.findByRole('alert');
-  expect(screen.queryByText(/No ledger entries/)).toBeNull();
+  expect(screen.queryByText(/No transactions found/)).toBeNull();
   await userEvent.click(screen.getByText('Refresh'));
   await screen.findByText('$75.00');
   expect(screen.queryByRole('alert')).toBeNull();
 });
 
-it('opens a transaction with equal totals, and goes back to the same search', async () => {
+it('opens a transaction with equal totals, and goes back to the same filters', async () => {
   open('/ledger-accounts?merchantId=mrc_1001');
   await userEvent.click(await screen.findByText('evt_1'));
   const total = await screen.findByRole('row', { name: /^Total/ });
@@ -151,5 +171,5 @@ it('opens a transaction with equal totals, and goes back to the same search', as
 
   await userEvent.click(screen.getByText(/Back to ledger accounts/));
   await screen.findByText('$75.00');
-  expect(screen.getByLabelText<HTMLInputElement>('Merchant ID').value).toBe('mrc_1001');
+  screen.getByText('Filters (1)');
 });
