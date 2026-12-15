@@ -1,4 +1,5 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsEnum, IsISO8601, IsOptional, IsString, Length } from 'class-validator';
 import { WebhookEventSource, WebhookOperation, WebhookStatus } from '../enums';
 
 /**
@@ -54,4 +55,58 @@ export class WebhookEventSummaryDto {
 
   @ApiProperty({ type: String, format: 'date-time', description: 'When we stored it.' })
   receivedAt!: Date;
+}
+
+/** Filters of the list and of the statistics. All optional; they combine with AND. */
+export class WebhookEventFiltersDto {
+  @ApiPropertyOptional({ example: 'mockpay' })
+  @IsOptional()
+  @IsString()
+  @Length(1, 128)
+  provider?: string;
+
+  @ApiPropertyOptional({ example: 'mrc_1001' })
+  @IsOptional()
+  @IsString()
+  @Length(1, 128)
+  merchantId?: string;
+
+  @ApiPropertyOptional({ example: 'txn_8842100391' })
+  @IsOptional()
+  @IsString()
+  @Length(1, 128)
+  transactionId?: string;
+
+  @ApiPropertyOptional({ enum: WebhookOperation, enumName: 'WebhookOperation' })
+  @IsOptional()
+  @IsEnum(WebhookOperation)
+  operation?: WebhookOperation;
+
+  @ApiPropertyOptional({ enum: WebhookStatus, enumName: 'WebhookStatus' })
+  @IsOptional()
+  @IsEnum(WebhookStatus)
+  status?: WebhookStatus;
+
+  @ApiPropertyOptional({ enum: WebhookEventSource, enumName: 'WebhookEventSource' })
+  @IsOptional()
+  @IsEnum(WebhookEventSource)
+  source?: WebhookEventSource;
+
+  @ApiPropertyOptional({
+    format: 'date-time',
+    description: 'Received at or after this time (inclusive).',
+    example: '2026-12-01T00:00:00Z',
+  })
+  @IsOptional()
+  @IsISO8601({ strict: true })
+  receivedFrom?: string;
+
+  @ApiPropertyOptional({
+    format: 'date-time',
+    description: 'Received before this time (exclusive).',
+    example: '2026-12-02T00:00:00Z',
+  })
+  @IsOptional()
+  @IsISO8601({ strict: true })
+  receivedTo?: string;
 }

@@ -1,14 +1,17 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository, decodeCursor, encodeCursor } from '@payops/common';
-import type { Repository } from 'typeorm';
+import type { Repository, SelectQueryBuilder } from 'typeorm';
 import {
   DEFAULT_PAGE_SIZE,
   type ListWebhookEventsQueryDto,
   type ListWebhookEventsResponseDto,
   type WebhookEventDetailDto,
+  type WebhookEventFiltersDto,
+  type WebhookEventStatsDto,
   type WebhookEventSummaryDto,
 } from './dto';
 import { WebhookEventEntity } from './entities';
+import { WebhookStatus } from './enums';
 
 /**
  * Read side of webhook_events, for operations staff. Separate from WebhooksService so the
@@ -68,31 +71,7 @@ export class WebhookEventsService {
       .addOrderBy('e.id', 'DESC')
       .limit(limit + 1);
 
-    // Parameters, never string concatenation: values come from the query string.
-    if (query.provider !== undefined) {
-      qb.andWhere('e.provider = :provider', { provider: query.provider });
-    }
-    if (query.merchantId !== undefined) {
-      qb.andWhere('e.merchantId = :merchantId', { merchantId: query.merchantId });
-    }
-    if (query.transactionId !== undefined) {
-      qb.andWhere('e.transactionId = :transactionId', { transactionId: query.transactionId });
-    }
-    if (query.operation !== undefined) {
-      qb.andWhere('e.operation = :operation', { operation: query.operation });
-    }
-    if (query.status !== undefined) {
-      qb.andWhere('e.status = :status', { status: query.status });
-    }
-    if (query.source !== undefined) {
-      qb.andWhere('e.source = :source', { source: query.source });
-    }
-    if (query.receivedFrom !== undefined) {
-      qb.andWhere('e.receivedAt >= :receivedFrom', { receivedFrom: new Date(query.receivedFrom) });
-    }
-    if (query.receivedTo !== undefined) {
-      qb.andWhere('e.receivedAt < :receivedTo', { receivedTo: new Date(query.receivedTo) });
-    }
+    applyFilters(qb, query);
     if (cursorId !== undefined) {
       qb.andWhere(
         '(e.receivedAt, e.id) < (SELECT c.received_at, c.id FROM webhook_events c WHERE c.id = :cursorId)',
@@ -119,6 +98,33 @@ export class WebhookEventsService {
       items: page.map((row) => this.toSummary(row)),
       nextCursor: hasMore && last ? encodeCursor(last.id) : null,
     };
+  }
+
+  /**
+   * Counts the events matching the filters, per status, in one query. Counting reads every
+   * matching row, so its cost grows with the range: the (received_at, id) index limits it to
+   * the requested dates, but without dates it scans the whole table.
+   *
+   * @param filters Validated filters, the same as the list's.
+   * @returns The total and the count of each status (0 when there are none).
+   */
+  async stats(filters: WebhookEventFiltersDto): Promise<WebhookEventStatsDto> {
+    const qb = this.webhookEvents
+      .createQueryBuilder('e')
+      .select('e.status', 'status')
+      .addSelect('COUNT(*)', 'count')
+      .groupBy('e.status');
+    applyFilters(qb, filters);
+    // pg returns COUNT (a bigint) as a string.
+    const rows = await qb.getRawMany<{ status: WebhookStatus; count: string }>();
+
+    // A status without events has no row.
+    const countOf = (status: WebhookStatus): number =>
+      Number(rows.find((row) => row.status === status)?.count ?? 0);
+    const succeeded = countOf(WebhookStatus.Succeeded);
+    const failed = countOf(WebhookStatus.Failed);
+    const pending = countOf(WebhookStatus.Pending);
+    return { total: succeeded + failed + pending, succeeded, failed, pending };
   }
 
   /**
@@ -159,5 +165,43 @@ export class WebhookEventsService {
       source: row.source,
       receivedAt: row.receivedAt,
     };
+  }
+}
+
+/**
+ * Adds the filters that are set to a query on webhook_events, aliased `e`. Shared by the list
+ * and the statistics, so both always describe the same events.
+ *
+ * @param qb The query to add WHERE conditions to.
+ * @param filters Validated filters.
+ */
+function applyFilters(
+  qb: SelectQueryBuilder<WebhookEventEntity>,
+  filters: WebhookEventFiltersDto,
+): void {
+  // Parameters, never string concatenation: values come from the query string.
+  if (filters.provider !== undefined) {
+    qb.andWhere('e.provider = :provider', { provider: filters.provider });
+  }
+  if (filters.merchantId !== undefined) {
+    qb.andWhere('e.merchantId = :merchantId', { merchantId: filters.merchantId });
+  }
+  if (filters.transactionId !== undefined) {
+    qb.andWhere('e.transactionId = :transactionId', { transactionId: filters.transactionId });
+  }
+  if (filters.operation !== undefined) {
+    qb.andWhere('e.operation = :operation', { operation: filters.operation });
+  }
+  if (filters.status !== undefined) {
+    qb.andWhere('e.status = :status', { status: filters.status });
+  }
+  if (filters.source !== undefined) {
+    qb.andWhere('e.source = :source', { source: filters.source });
+  }
+  if (filters.receivedFrom !== undefined) {
+    qb.andWhere('e.receivedAt >= :receivedFrom', { receivedFrom: new Date(filters.receivedFrom) });
+  }
+  if (filters.receivedTo !== undefined) {
+    qb.andWhere('e.receivedAt < :receivedTo', { receivedTo: new Date(filters.receivedTo) });
   }
 }

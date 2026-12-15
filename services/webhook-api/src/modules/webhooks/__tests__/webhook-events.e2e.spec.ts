@@ -66,6 +66,10 @@ type ListMock = jest.Mock<
   ReturnType<WebhookEventsService['list']>,
   Parameters<WebhookEventsService['list']>
 >;
+type StatsMock = jest.Mock<
+  ReturnType<WebhookEventsService['stats']>,
+  Parameters<WebhookEventsService['stats']>
+>;
 type FindMock = jest.Mock<
   ReturnType<WebhookEventsService['findById']>,
   Parameters<WebhookEventsService['findById']>
@@ -82,6 +86,10 @@ describe('/webhook-events (HTTP)', () => {
   const list: ListMock = jest.fn<
     ReturnType<WebhookEventsService['list']>,
     Parameters<WebhookEventsService['list']>
+  >();
+  const stats: StatsMock = jest.fn<
+    ReturnType<WebhookEventsService['stats']>,
+    Parameters<WebhookEventsService['stats']>
   >();
   const findById: FindMock = jest.fn<
     ReturnType<WebhookEventsService['findById']>,
@@ -104,7 +112,7 @@ describe('/webhook-events (HTTP)', () => {
     const moduleRef = await Test.createTestingModule({
       controllers: [WebhookEventsController],
       providers: [
-        { provide: WebhookEventsService, useValue: { list, findById } },
+        { provide: WebhookEventsService, useValue: { list, stats, findById } },
         { provide: WebhooksService, useValue: { store, replay, findIdByEventId } },
         { provide: APP_PIPE, useValue: new ValidationPipe({ whitelist: true, transform: true }) },
       ],
@@ -115,7 +123,7 @@ describe('/webhook-events (HTTP)', () => {
   });
 
   beforeEach(() => {
-    for (const mock of [list, findById, store, replay, findIdByEventId]) mock.mockReset();
+    for (const mock of [list, stats, findById, store, replay, findIdByEventId]) mock.mockReset();
     store.mockResolvedValue({ isDuplicate: false, id: ID, published: true });
     replay.mockResolvedValue({ messageId: 'mockpay:evt_1' });
     const page: ListWebhookEventsResponseDto = { items: [], nextCursor: null };
@@ -124,6 +132,31 @@ describe('/webhook-events (HTTP)', () => {
   });
 
   afterAll(() => app.close());
+
+  describe('stats', () => {
+    const counts = { total: 3, succeeded: 2, failed: 1, pending: 0 };
+
+    it('is not taken for an event id, and passes the filters through', async () => {
+      stats.mockResolvedValue(counts);
+
+      const res = await fetch(
+        `${baseUrl}/stats?merchantId=mrc_1&receivedFrom=2026-12-01T00:00:00Z`,
+      );
+
+      expect(res.status).toBe(200);
+      await expect(res.json()).resolves.toEqual(counts);
+      expect(stats).toHaveBeenCalledWith({
+        merchantId: 'mrc_1',
+        receivedFrom: '2026-12-01T00:00:00Z',
+      });
+      expect(findById).not.toHaveBeenCalled();
+    });
+
+    it('rejects an invalid filter with 400', async () => {
+      expect((await fetch(`${baseUrl}/stats?status=nope`)).status).toBe(400);
+      expect(stats).not.toHaveBeenCalled();
+    });
+  });
 
   describe('list', () => {
     it('returns the page from the service', async () => {

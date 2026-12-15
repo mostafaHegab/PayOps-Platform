@@ -180,6 +180,30 @@ describe('GET /webhook-events (integration)', () => {
     expect(window.flat().sort()).toEqual(['e4', 'e5', 'e6']);
   });
 
+  it('counts events per status, with the same filters as the list', async () => {
+    const stats = async (params: Record<string, string>): Promise<unknown> => {
+      const qs = new URLSearchParams({ provider: PROVIDER, ...params }).toString();
+      return (await fetch(`${baseUrl}/stats?${qs}`)).json();
+    };
+    expect(await stats({})).toEqual({ total: 7, succeeded: 6, failed: 1, pending: 0 });
+    expect(await stats({ status: 'failed' })).toEqual({
+      total: 1,
+      succeeded: 0,
+      failed: 1,
+      pending: 0,
+    });
+    // From inclusive, to exclusive: e4, e5 and e6.
+    expect(
+      await stats({ receivedFrom: '2026-12-10T10:00:02Z', receivedTo: '2026-12-10T10:00:04Z' }),
+    ).toEqual({ total: 3, succeeded: 3, failed: 0, pending: 0 });
+    expect(await stats({ merchantId: 'mrc_nobody' })).toEqual({
+      total: 0,
+      succeeded: 0,
+      failed: 0,
+      pending: 0,
+    });
+  });
+
   it('leaves metadata out of the list', async () => {
     const { body } = await list({ limit: '1' });
     expect(body.items[0]).not.toHaveProperty('metadata');

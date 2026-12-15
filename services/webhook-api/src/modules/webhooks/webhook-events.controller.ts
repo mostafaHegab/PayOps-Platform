@@ -15,6 +15,7 @@ import type { Request } from 'express';
 import {
   ApiCreateWebhookEventDocs,
   ApiGetWebhookEventDocs,
+  ApiGetWebhookEventStatsDocs,
   ApiListWebhookEventsDocs,
   ApiReplayWebhookEventDocs,
   ApiWebhookEventsControllerDocs,
@@ -26,6 +27,8 @@ import {
   ListWebhookEventsResponseDto,
   ReplayWebhookEventResponseDto,
   WebhookEventDetailDto,
+  WebhookEventFiltersDto,
+  WebhookEventStatsDto,
 } from './dto';
 import { WebhookEventSource } from './enums';
 import { WebhookEventsService } from './webhook-events.service';
@@ -46,6 +49,13 @@ export class WebhookEventsController {
   @ApiListWebhookEventsDocs()
   list(@Query() query: ListWebhookEventsQueryDto): Promise<ListWebhookEventsResponseDto> {
     return this.webhookEvents.list(query);
+  }
+
+  // Before ':id': routes match in order, and 'stats' would be taken for an id.
+  @Get('stats')
+  @ApiGetWebhookEventStatsDocs()
+  stats(@Query() filters: WebhookEventFiltersDto): Promise<WebhookEventStatsDto> {
+    return this.webhookEvents.stats(filters);
   }
 
   // ParseUUIDPipe: 400 for a malformed id instead of a Postgres "invalid input syntax for

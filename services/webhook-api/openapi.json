@@ -176,6 +176,79 @@
         "operationId": "WebhookEventsController_list",
         "parameters": [
           {
+            "name": "provider",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "mockpay",
+              "type": "string"
+            }
+          },
+          {
+            "name": "merchantId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "mrc_1001",
+              "type": "string"
+            }
+          },
+          {
+            "name": "transactionId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "txn_8842100391",
+              "type": "string"
+            }
+          },
+          {
+            "name": "operation",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/WebhookOperation"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/WebhookStatus"
+            }
+          },
+          {
+            "name": "source",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/WebhookEventSource"
+            }
+          },
+          {
+            "name": "receivedFrom",
+            "required": false,
+            "in": "query",
+            "description": "Received at or after this time (inclusive).",
+            "schema": {
+              "format": "date-time",
+              "example": "2026-12-01T00:00:00Z",
+              "type": "string"
+            }
+          },
+          {
+            "name": "receivedTo",
+            "required": false,
+            "in": "query",
+            "description": "Received before this time (exclusive).",
+            "schema": {
+              "format": "date-time",
+              "example": "2026-12-02T00:00:00Z",
+              "type": "string"
+            }
+          },
+          {
             "name": "limit",
             "required": false,
             "in": "query",
@@ -195,7 +268,82 @@
             "schema": {
               "type": "string"
             }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListWebhookEventsResponseDto"
+                }
+              }
+            }
           },
+          "400": {
+            "description": "Invalid filter, limit or cursor."
+          }
+        },
+        "summary": "List stored webhook events",
+        "tags": [
+          "webhook-events"
+        ]
+      },
+      "post": {
+        "description": "For operations staff, from the provider's dashboard. Stored with source `manual` and deduplicated on (provider, eventId) like a webhook, so if the provider delivers it later, that webhook is a duplicate. Published for the ledger if it moves money. No authentication yet.",
+        "operationId": "WebhookEventsController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateWebhookEventDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateWebhookEventResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body failed validation."
+          },
+          "409": {
+            "description": "Already stored; `id` is the existing event.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "example": {
+                    "statusCode": 409,
+                    "message": "An event with this provider and eventId is already stored",
+                    "id": "3f0c2a8e-7b1d-4c55-9a51-0f6f1f7c2d10"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "Create an event the provider never delivered",
+        "tags": [
+          "webhook-events"
+        ]
+      }
+    },
+    "/webhook-events/stats": {
+      "get": {
+        "description": "Takes the same filters as the list, so the counts describe the same events. Counted per request: give a received range on a large table. For operations staff (ops host); no authentication yet.",
+        "operationId": "WebhookEventsController_stats",
+        "parameters": [
           {
             "name": "provider",
             "required": false,
@@ -276,64 +424,16 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ListWebhookEventsResponseDto"
+                  "$ref": "#/components/schemas/WebhookEventStatsDto"
                 }
               }
             }
           },
           "400": {
-            "description": "Invalid filter, limit or cursor."
+            "description": "Invalid filter."
           }
         },
-        "summary": "List stored webhook events",
-        "tags": [
-          "webhook-events"
-        ]
-      },
-      "post": {
-        "description": "For operations staff, from the provider's dashboard. Stored with source `manual` and deduplicated on (provider, eventId) like a webhook, so if the provider delivers it later, that webhook is a duplicate. Published for the ledger if it moves money. No authentication yet.",
-        "operationId": "WebhookEventsController_create",
-        "parameters": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateWebhookEventDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CreateWebhookEventResponseDto"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The body failed validation."
-          },
-          "409": {
-            "description": "Already stored; `id` is the existing event.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "example": {
-                    "statusCode": 409,
-                    "message": "An event with this provider and eventId is already stored",
-                    "id": "3f0c2a8e-7b1d-4c55-9a51-0f6f1f7c2d10"
-                  }
-                }
-              }
-            }
-          }
-        },
-        "summary": "Create an event the provider never delivered",
+        "summary": "Count stored webhook events by status",
         "tags": [
           "webhook-events"
         ]
@@ -767,6 +867,34 @@
         "required": [
           "items",
           "nextCursor"
+        ]
+      },
+      "WebhookEventStatsDto": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "number",
+            "description": "Sum of the three statuses.",
+            "example": 120
+          },
+          "succeeded": {
+            "type": "number",
+            "example": 110
+          },
+          "failed": {
+            "type": "number",
+            "example": 7
+          },
+          "pending": {
+            "type": "number",
+            "example": 3
+          }
+        },
+        "required": [
+          "total",
+          "succeeded",
+          "failed",
+          "pending"
         ]
       },
       "WebhookEventDetailDto": {
