@@ -85,6 +85,8 @@ the URL (`?range=7d&status=failed`). IDs match exactly, and days are in the brow
 - Cards count the events matching the filters: total, succeeded, failed and pending.
 - A row opens the event's page (`/dashboard/webhook-events/:id`) with its metadata and a
   **Replay event** button.
+- **Publish Event** opens a form (`/dashboard/webhook-events/new`) for an event the provider shows
+  but never sent, with a confirmation. It's stored with source `manual`.
 
 The sidebar's **Ledger Accounts** group has three pages:
 

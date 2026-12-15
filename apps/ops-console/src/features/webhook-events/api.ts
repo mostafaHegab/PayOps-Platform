@@ -73,6 +73,29 @@ export async function getWebhookEvent(id: string): Promise<WebhookEventDetail> {
   return response.data;
 }
 
+/** An event entered by hand. */
+export interface NewWebhookEvent {
+  provider: string;
+  eventId: string;
+  merchantId: string;
+  merchantOrderId: string;
+  transactionId: string;
+  operation: string;
+  status: string;
+  /** Minor units of the currency: 15000 is $150.00. */
+  amountMinor: number;
+  currency: string;
+  occurredAt?: string;
+}
+
+/** Stores an event, and publishes it for the ledger when it moves money. */
+export async function createWebhookEvent(
+  event: NewWebhookEvent,
+): Promise<{ id: string; published: boolean }> {
+  const response = await api.post<{ id: string; published: boolean }>('/webhook-events', event);
+  return response.data;
+}
+
 /** Publishes a stored event again. */
 export async function replayWebhookEvent(id: string): Promise<void> {
   await api.post(`/webhook-events/${encodeURIComponent(id)}/replay`);

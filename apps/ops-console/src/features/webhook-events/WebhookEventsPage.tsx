@@ -1,3 +1,4 @@
+import { useLocation, useNavigate } from 'react-router';
 import { DateRangePicker } from '../../components/filters/DateRangePicker';
 import { SelectField, TextField } from '../../components/filters/fields';
 import { FilterMenu } from '../../components/filters/FilterMenu';
@@ -5,15 +6,16 @@ import { Button } from '../../components/ui/Button';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { readDateRange, toTimes } from '../../lib/dateRange';
 import { useUrlFilters } from '../../lib/useUrlFilters';
+import { webhookOperations, webhookStatuses } from './options';
 import { WebhookEventsResults } from './WebhookEventsResults';
 
-const operations = ['purchase', 'authorize', 'capture', 'refund', 'void', 'chargeback'];
-const statuses = ['pending', 'succeeded', 'failed'];
 const sources = ['provider', 'manual'];
 
 /** The webhook events page: the filters, the statistics and the list. */
 export function WebhookEventsPage() {
   const { params, key, update } = useUrlFilters();
+  const { search } = useLocation();
+  const navigate = useNavigate();
   // Not "All time" by default: the statistics count every event in the range.
   const range = readDateRange(params, '7d');
   const times = toTimes(range);
@@ -44,13 +46,13 @@ export function WebhookEventsPage() {
             label="Operation"
             name="operation"
             value={params.get('operation')}
-            options={operations}
+            options={webhookOperations}
           />
           <SelectField
             label="Status"
             name="status"
             value={params.get('status')}
-            options={statuses}
+            options={webhookStatuses}
           />
           <SelectField
             label="Source"
@@ -60,6 +62,13 @@ export function WebhookEventsPage() {
           />
         </FilterMenu>
         <Button onClick={() => update({})}>Refresh</Button>
+        {/* `state` tells the form which filters to go back to. */}
+        <Button
+          variant="primary"
+          onClick={() => void navigate('/webhook-events/new', { state: { search } })}
+        >
+          Publish Event
+        </Button>
       </PageHeader>
 
       <WebhookEventsResults

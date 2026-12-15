@@ -7,6 +7,7 @@ import { LedgerTransactionPage } from './features/ledger-accounts/LedgerTransact
 import { LedgerTransactionsPage } from './features/ledger-accounts/LedgerTransactionsPage';
 import { MerchantPage } from './features/ledger-accounts/MerchantPage';
 import { MerchantsPage } from './features/ledger-accounts/MerchantsPage';
+import { PublishEventPage } from './features/webhook-events/PublishEventPage';
 import { WebhookEventPage } from './features/webhook-events/WebhookEventPage';
 import { WebhookEventsPage } from './features/webhook-events/WebhookEventsPage';
 
@@ -23,6 +24,7 @@ export default function App() {
         <Route element={<DashboardLayout />}>
           <Route index element={<HomePage />} />
           <Route path="webhook-events" element={<WebhookEventsPage />} />
+          <Route path="webhook-events/new" element={<PublishEventPage />} />
           <Route path="webhook-events/:id" element={<WebhookEventPage />} />
           {/* The group has no page of its own. replace: Back doesn't return to the redirect. */}
           <Route

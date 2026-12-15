@@ -17,11 +17,12 @@ import styles from './WebhookEventPage.module.css';
 export function WebhookEventPage() {
   // The :id part of the URL. The route always has one; '' only satisfies TypeScript.
   const { id = '' } = useParams();
-  // Set by the link in the table; null when the page was opened from its URL.
-  const state = useLocation().state as { search?: string } | null;
+  // Set by the link in the table, and by the form that publishes an event (with a message);
+  // null when the page was opened from its URL.
+  const state = useLocation().state as { search?: string; message?: string } | null;
   const [event, setEvent] = useState<WebhookEventDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(state?.message ?? null);
   const [confirming, setConfirming] = useState(false);
   const [replaying, setReplaying] = useState(false);
 
