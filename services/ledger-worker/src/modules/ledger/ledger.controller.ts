@@ -2,6 +2,7 @@ import { Controller, Get, Param, ParseUUIDPipe, Query } from '@nestjs/common';
 import {
   ApiGetLedgerAccountStatsDocs,
   ApiGetLedgerTransactionDocs,
+  ApiGetLedgerTransactionStatsDocs,
   ApiGetMerchantBalancesDocs,
   ApiLedgerControllerDocs,
   ApiListLedgerMerchantsDocs,
@@ -11,6 +12,8 @@ import {
   LedgerAccountFiltersDto,
   LedgerAccountStatsDto,
   LedgerTransactionDetailDto,
+  LedgerTransactionFiltersDto,
+  LedgerTransactionStatsDto,
   ListLedgerMerchantsQueryDto,
   ListLedgerMerchantsResponseDto,
   ListLedgerTransactionsQueryDto,
@@ -31,6 +34,15 @@ export class LedgerController {
   @ApiListLedgerTransactionsDocs()
   list(@Query() query: ListLedgerTransactionsQueryDto): Promise<ListLedgerTransactionsResponseDto> {
     return this.queries.list(query);
+  }
+
+  // Before ':id': Nest matches routes in order, and would take "stats" for an id.
+  @Get('transactions/stats')
+  @ApiGetLedgerTransactionStatsDocs()
+  transactionStats(
+    @Query() filters: LedgerTransactionFiltersDto,
+  ): Promise<LedgerTransactionStatsDto> {
+    return this.queries.transactionStats(filters);
   }
 
   // ParseUUIDPipe: 400 for a malformed id instead of a Postgres uuid error surfacing as 500.

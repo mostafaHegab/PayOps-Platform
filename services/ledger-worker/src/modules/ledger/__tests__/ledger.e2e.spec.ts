@@ -53,6 +53,7 @@ describe('/ledger (HTTP)', () => {
   let baseUrl: string;
   const list = mockOf<'list'>();
   const findById = mockOf<'findById'>();
+  const transactionStats = mockOf<'transactionStats'>();
   const listMerchants = mockOf<'listMerchants'>();
   const accountStats = mockOf<'accountStats'>();
   const merchantBalances = mockOf<'merchantBalances'>();
@@ -63,7 +64,14 @@ describe('/ledger (HTTP)', () => {
       providers: [
         {
           provide: LedgerQueriesService,
-          useValue: { list, findById, listMerchants, accountStats, merchantBalances },
+          useValue: {
+            list,
+            findById,
+            transactionStats,
+            listMerchants,
+            accountStats,
+            merchantBalances,
+          },
         },
         { provide: APP_PIPE, useValue: new ValidationPipe({ whitelist: true, transform: true }) },
       ],
@@ -74,7 +82,14 @@ describe('/ledger (HTTP)', () => {
   });
 
   beforeEach(() => {
-    for (const mock of [list, findById, listMerchants, accountStats, merchantBalances])
+    for (const mock of [
+      list,
+      findById,
+      transactionStats,
+      listMerchants,
+      accountStats,
+      merchantBalances,
+    ])
       mock.mockReset();
     list.mockResolvedValue({ items: [], nextCursor: null });
     findById.mockResolvedValue(DETAIL);
@@ -177,6 +192,25 @@ describe('/ledger (HTTP)', () => {
         expect(listMerchants).not.toHaveBeenCalled();
       },
     );
+  });
+
+  describe('GET /ledger/transactions/stats', () => {
+    it('returns the statistics, not a transaction with the id "stats"', async () => {
+      const stats = { transactions: 0, totals: [] };
+      transactionStats.mockResolvedValue(stats);
+
+      const res = await fetch(`${baseUrl}/transactions/stats?merchantId=mrc_1&operation=refund`);
+
+      expect(res.status).toBe(200);
+      await expect(res.json()).resolves.toEqual(stats);
+      expect(transactionStats).toHaveBeenCalledWith({ merchantId: 'mrc_1', operation: 'refund' });
+      expect(findById).not.toHaveBeenCalled();
+    });
+
+    it('rejects an invalid filter with 400', async () => {
+      expect((await fetch(`${baseUrl}/transactions/stats?operation=void`)).status).toBe(400);
+      expect(transactionStats).not.toHaveBeenCalled();
+    });
   });
 
   describe('GET /ledger/accounts/stats', () => {

@@ -97,6 +97,84 @@
         "operationId": "LedgerController_list",
         "parameters": [
           {
+            "name": "merchantId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "mrc_1001",
+              "type": "string"
+            }
+          },
+          {
+            "name": "provider",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "mockpay",
+              "type": "string"
+            }
+          },
+          {
+            "name": "eventId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "evt_01JF3Z8Q2M7X",
+              "type": "string"
+            }
+          },
+          {
+            "name": "providerTransactionId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "txn_8842100391",
+              "type": "string"
+            }
+          },
+          {
+            "name": "operation",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "purchase",
+                "capture",
+                "refund",
+                "chargeback"
+              ]
+            }
+          },
+          {
+            "name": "currency",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/Currency"
+            }
+          },
+          {
+            "name": "createdFrom",
+            "required": false,
+            "in": "query",
+            "description": "Recorded at or after this time (inclusive).",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "name": "createdTo",
+            "required": false,
+            "in": "query",
+            "description": "Recorded before this time (exclusive).",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
             "name": "limit",
             "required": false,
             "in": "query",
@@ -115,7 +193,34 @@
             "schema": {
               "type": "string"
             }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListLedgerTransactionsResponseDto"
+                }
+              }
+            }
           },
+          "400": {
+            "description": "Invalid filter, limit or cursor."
+          }
+        },
+        "summary": "List ledger transactions",
+        "tags": [
+          "ledger"
+        ]
+      }
+    },
+    "/ledger/transactions/stats": {
+      "get": {
+        "description": "Takes the same filters as the list, so it describes the same transactions. Reads every matching transaction per request. No authentication yet.",
+        "operationId": "LedgerController_transactionStats",
+        "parameters": [
           {
             "name": "merchantId",
             "required": false,
@@ -201,16 +306,16 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ListLedgerTransactionsResponseDto"
+                  "$ref": "#/components/schemas/LedgerTransactionStatsDto"
                 }
               }
             }
           },
           "400": {
-            "description": "Invalid filter, limit or cursor."
+            "description": "Invalid filter."
           }
         },
-        "summary": "List ledger transactions",
+        "summary": "Count ledger transactions and sum their amounts",
         "tags": [
           "ledger"
         ]
@@ -797,6 +902,61 @@
         "required": [
           "items",
           "nextCursor"
+        ]
+      },
+      "OperationTotalDto": {
+        "type": "object",
+        "properties": {
+          "operation": {
+            "type": "string",
+            "enum": [
+              "purchase",
+              "capture",
+              "refund",
+              "chargeback"
+            ]
+          },
+          "currency": {
+            "type": "string",
+            "example": "USD"
+          },
+          "transactions": {
+            "type": "number",
+            "description": "Number of transactions.",
+            "example": 12
+          },
+          "amountMinor": {
+            "type": "number",
+            "description": "Sum of their amounts in minor units. Always positive, for refunds too.",
+            "example": 180000
+          }
+        },
+        "required": [
+          "operation",
+          "currency",
+          "transactions",
+          "amountMinor"
+        ]
+      },
+      "LedgerTransactionStatsDto": {
+        "type": "object",
+        "properties": {
+          "transactions": {
+            "type": "number",
+            "description": "Transactions matching the filters.",
+            "example": 40
+          },
+          "totals": {
+            "description": "By currency then operation. Never added up across currencies.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OperationTotalDto"
+            }
+          }
+        },
+        "required": [
+          "transactions",
+          "totals"
         ]
       },
       "LedgerAccountType": {

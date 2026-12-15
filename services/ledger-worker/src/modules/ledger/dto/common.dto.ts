@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { MONEY_MOVING_OPERATIONS, type MoneyMovingOperation } from '@payops/common';
-import { IsEnum, IsISO8601, IsOptional, IsString, Length } from 'class-validator';
+import { IsEnum, IsIn, IsISO8601, IsOptional, IsString, Length } from 'class-validator';
 import { Currency, LedgerAccountType } from '../enums';
 
 /** Page size of the lists (`limit`). */
@@ -77,6 +77,62 @@ export class LedgerAccountFiltersDto {
   @ApiPropertyOptional({
     format: 'date-time',
     description: 'Account created before this time (exclusive).',
+  })
+  @IsOptional()
+  @IsISO8601({ strict: true })
+  createdTo?: string;
+}
+
+/**
+ * Filters of the transaction list and its statistics. Every one is optional; they combine
+ * with AND.
+ */
+export class LedgerTransactionFiltersDto {
+  @ApiPropertyOptional({ example: 'mrc_1001' })
+  @IsOptional()
+  @IsString()
+  @Length(1, 128)
+  merchantId?: string;
+
+  @ApiPropertyOptional({ example: 'mockpay' })
+  @IsOptional()
+  @IsString()
+  @Length(1, 128)
+  provider?: string;
+
+  @ApiPropertyOptional({ example: 'evt_01JF3Z8Q2M7X' })
+  @IsOptional()
+  @IsString()
+  @Length(1, 128)
+  eventId?: string;
+
+  @ApiPropertyOptional({ example: 'txn_8842100391' })
+  @IsOptional()
+  @IsString()
+  @Length(1, 128)
+  providerTransactionId?: string;
+
+  @ApiPropertyOptional({ enum: MONEY_MOVING_OPERATIONS })
+  @IsOptional()
+  @IsIn(MONEY_MOVING_OPERATIONS)
+  operation?: MoneyMovingOperation;
+
+  @ApiPropertyOptional({ enum: Currency, enumName: 'Currency' })
+  @IsOptional()
+  @IsEnum(Currency)
+  currency?: Currency;
+
+  @ApiPropertyOptional({
+    format: 'date-time',
+    description: 'Recorded at or after this time (inclusive).',
+  })
+  @IsOptional()
+  @IsISO8601({ strict: true })
+  createdFrom?: string;
+
+  @ApiPropertyOptional({
+    format: 'date-time',
+    description: 'Recorded before this time (exclusive).',
   })
   @IsOptional()
   @IsISO8601({ strict: true })

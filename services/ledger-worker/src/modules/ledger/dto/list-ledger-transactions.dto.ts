@@ -1,22 +1,15 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { MONEY_MOVING_OPERATIONS, type MoneyMovingOperation } from '@payops/common';
 import { Type } from 'class-transformer';
+import { IsInt, IsOptional, IsString, Length, Max, Min } from 'class-validator';
 import {
-  IsEnum,
-  IsIn,
-  IsInt,
-  IsISO8601,
-  IsOptional,
-  IsString,
-  Length,
-  Max,
-  Min,
-} from 'class-validator';
-import { Currency } from '../enums';
-import { DEFAULT_PAGE_SIZE, LedgerTransactionSummaryDto, MAX_PAGE_SIZE } from './common.dto';
+  DEFAULT_PAGE_SIZE,
+  LedgerTransactionFiltersDto,
+  LedgerTransactionSummaryDto,
+  MAX_PAGE_SIZE,
+} from './common.dto';
 
-/** Query string of GET /ledger/transactions. Every filter is optional; they combine with AND. */
-export class ListLedgerTransactionsQueryDto {
+/** Query string of GET /ledger/transactions: the filters, plus paging. */
+export class ListLedgerTransactionsQueryDto extends LedgerTransactionFiltersDto {
   @ApiPropertyOptional({ minimum: 1, maximum: MAX_PAGE_SIZE, default: DEFAULT_PAGE_SIZE })
   @IsOptional()
   @Type(() => Number)
@@ -32,56 +25,6 @@ export class ListLedgerTransactionsQueryDto {
   @IsString()
   @Length(1, 64)
   cursor?: string;
-
-  @ApiPropertyOptional({ example: 'mrc_1001' })
-  @IsOptional()
-  @IsString()
-  @Length(1, 128)
-  merchantId?: string;
-
-  @ApiPropertyOptional({ example: 'mockpay' })
-  @IsOptional()
-  @IsString()
-  @Length(1, 128)
-  provider?: string;
-
-  @ApiPropertyOptional({ example: 'evt_01JF3Z8Q2M7X' })
-  @IsOptional()
-  @IsString()
-  @Length(1, 128)
-  eventId?: string;
-
-  @ApiPropertyOptional({ example: 'txn_8842100391' })
-  @IsOptional()
-  @IsString()
-  @Length(1, 128)
-  providerTransactionId?: string;
-
-  @ApiPropertyOptional({ enum: MONEY_MOVING_OPERATIONS })
-  @IsOptional()
-  @IsIn(MONEY_MOVING_OPERATIONS)
-  operation?: MoneyMovingOperation;
-
-  @ApiPropertyOptional({ enum: Currency, enumName: 'Currency' })
-  @IsOptional()
-  @IsEnum(Currency)
-  currency?: Currency;
-
-  @ApiPropertyOptional({
-    format: 'date-time',
-    description: 'Recorded at or after this time (inclusive).',
-  })
-  @IsOptional()
-  @IsISO8601({ strict: true })
-  createdFrom?: string;
-
-  @ApiPropertyOptional({
-    format: 'date-time',
-    description: 'Recorded before this time (exclusive).',
-  })
-  @IsOptional()
-  @IsISO8601({ strict: true })
-  createdTo?: string;
 }
 
 export class ListLedgerTransactionsResponseDto {

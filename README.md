@@ -742,6 +742,7 @@ Served on the ops host under `/api` (`https://ops.payops.local/api/...`) with **
 yet**, like webhook-api's.
 
 | Endpoint                                     | Returns                                                                         |
+| `GET /ledger/transactions/stats`             | Count, and count and amount per operation and currency, for the same filters    |
 | -------------------------------------------- | ------------------------------------------------------------------------------- |
 | `GET /ledger/transactions`                   | Newest first, cursor-paginated (as `/webhook-events`)                           |
 | `GET /ledger/transactions/:id`               | One transaction with its postings (debits first) and their account types        |

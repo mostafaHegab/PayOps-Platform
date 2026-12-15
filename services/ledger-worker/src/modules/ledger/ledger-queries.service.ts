@@ -1,5 +1,10 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { InjectRepository, decodeCursor, encodeCursor } from '@payops/common';
+import {
+  InjectRepository,
+  type MoneyMovingOperation,
+  decodeCursor,
+  encodeCursor,
+} from '@payops/common';
 import type { Repository, SelectQueryBuilder } from 'typeorm';
 import {
   type AccountBalanceDto,
@@ -9,6 +14,8 @@ import {
   type LedgerMerchantDto,
   type LedgerPostingDto,
   type LedgerTransactionDetailDto,
+  type LedgerTransactionFiltersDto,
+  type LedgerTransactionStatsDto,
   type LedgerTransactionSummaryDto,
   type ListLedgerMerchantsQueryDto,
   type ListLedgerMerchantsResponseDto,
@@ -68,33 +75,7 @@ export class LedgerQueriesService {
       .addOrderBy('t.id', 'DESC')
       .limit(limit + 1);
 
-    // Parameters, never string concatenation: values come from the query string.
-    if (query.merchantId !== undefined) {
-      qb.andWhere('t.merchantId = :merchantId', { merchantId: query.merchantId });
-    }
-    if (query.provider !== undefined) {
-      qb.andWhere('t.provider = :provider', { provider: query.provider });
-    }
-    if (query.eventId !== undefined) {
-      qb.andWhere('t.eventId = :eventId', { eventId: query.eventId });
-    }
-    if (query.providerTransactionId !== undefined) {
-      qb.andWhere('t.providerTransactionId = :providerTransactionId', {
-        providerTransactionId: query.providerTransactionId,
-      });
-    }
-    if (query.operation !== undefined) {
-      qb.andWhere('t.operation = :operation', { operation: query.operation });
-    }
-    if (query.currency !== undefined) {
-      qb.andWhere('t.currency = :currency', { currency: query.currency });
-    }
-    if (query.createdFrom !== undefined) {
-      qb.andWhere('t.createdAt >= :createdFrom', { createdFrom: new Date(query.createdFrom) });
-    }
-    if (query.createdTo !== undefined) {
-      qb.andWhere('t.createdAt < :createdTo', { createdTo: new Date(query.createdTo) });
-    }
+    applyTransactionFilters(qb, query);
     if (cursorId !== undefined) {
       qb.andWhere(
         '(t.createdAt, t.id) < (SELECT c.created_at, c.id FROM ledger_transactions c WHERE c.id = :cursorId)',
@@ -119,6 +100,44 @@ export class LedgerQueriesService {
       items: page.map((row) => this.toSummary(row)),
       nextCursor: hasMore && last ? encodeCursor(last.id) : null,
     };
+  }
+
+  /**
+   * Counts the transactions matching the filters and sums their amounts per operation and
+   * currency. It reads every matching transaction, so without a date range its cost grows with
+   * the ledger; the console requests it apart from the list for that reason.
+   *
+   * @param filters Validated filters, the same as the list's.
+   * @returns The count, and one total per operation and currency.
+   * @throws Error when a total exceeds Number.MAX_SAFE_INTEGER (it would lose precision).
+   */
+  async transactionStats(filters: LedgerTransactionFiltersDto): Promise<LedgerTransactionStatsDto> {
+    const qb = this.transactions
+      .createQueryBuilder('t')
+      .select('t.operation', 'operation')
+      .addSelect('t.currency', 'currency')
+      .addSelect('COUNT(*)', 'transactions')
+      .addSelect('SUM(t.amountMinor)', 'amount')
+      .groupBy('t.operation')
+      .addGroupBy('t.currency')
+      .orderBy('t.currency')
+      .addOrderBy('t.operation');
+    applyTransactionFilters(qb, filters);
+    const rows = await qb.getRawMany<{
+      operation: MoneyMovingOperation;
+      currency: string;
+      transactions: string; // pg returns COUNT and SUM as strings
+      amount: string;
+    }>();
+
+    const totals = rows.map((row) => ({
+      operation: row.operation,
+      currency: row.currency,
+      transactions: toSafeInteger(row.transactions),
+      amountMinor: toSafeInteger(row.amount),
+    }));
+    // Every transaction is in exactly one group, so the counts add up to the total.
+    return { transactions: totals.reduce((sum, t) => sum + t.transactions, 0), totals };
   }
 
   /**
@@ -388,5 +407,45 @@ function applyAccountFilters(
   }
   if (filters.createdTo !== undefined) {
     qb.andWhere('a.createdAt < :createdTo', { createdTo: new Date(filters.createdTo) });
+  }
+}
+
+/**
+ * Adds the filters that are set to a query on ledger_transactions, aliased `t`. Shared by the
+ * list and the statistics, so both always describe the same transactions.
+ *
+ * @param qb The query to add WHERE conditions to.
+ * @param filters Validated filters.
+ */
+function applyTransactionFilters(
+  qb: SelectQueryBuilder<LedgerTransactionEntity>,
+  filters: LedgerTransactionFiltersDto,
+): void {
+  // Parameters, never string concatenation: values come from the query string.
+  if (filters.merchantId !== undefined) {
+    qb.andWhere('t.merchantId = :merchantId', { merchantId: filters.merchantId });
+  }
+  if (filters.provider !== undefined) {
+    qb.andWhere('t.provider = :provider', { provider: filters.provider });
+  }
+  if (filters.eventId !== undefined) {
+    qb.andWhere('t.eventId = :eventId', { eventId: filters.eventId });
+  }
+  if (filters.providerTransactionId !== undefined) {
+    qb.andWhere('t.providerTransactionId = :providerTransactionId', {
+      providerTransactionId: filters.providerTransactionId,
+    });
+  }
+  if (filters.operation !== undefined) {
+    qb.andWhere('t.operation = :operation', { operation: filters.operation });
+  }
+  if (filters.currency !== undefined) {
+    qb.andWhere('t.currency = :currency', { currency: filters.currency });
+  }
+  if (filters.createdFrom !== undefined) {
+    qb.andWhere('t.createdAt >= :createdFrom', { createdFrom: new Date(filters.createdFrom) });
+  }
+  if (filters.createdTo !== undefined) {
+    qb.andWhere('t.createdAt < :createdTo', { createdTo: new Date(filters.createdTo) });
   }
 }

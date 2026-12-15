@@ -323,6 +323,36 @@ describe('ledger-worker (integration)', () => {
       expect(res.status).toBe(400);
     });
 
+    it('counts and sums the transactions per operation and currency', async () => {
+      const merchantId = `mrc_${RUN}_txstats`;
+      await record(newEvent({ merchantId, amountMinor: 10000 }));
+      await record(newEvent({ merchantId, amountMinor: 5000 }));
+      await record(newEvent({ merchantId, operation: 'refund', amountMinor: 2500 }));
+      await record(newEvent({ merchantId, amountMinor: 700, currency: 'EUR' }));
+      const stats = async (filters = '') =>
+        (await getJson(`/ledger/transactions/stats?merchantId=${merchantId}${filters}`)).body;
+
+      const refunds = {
+        operation: 'refund',
+        currency: 'USD',
+        transactions: 1,
+        amountMinor: 2500,
+      };
+      expect(await stats()).toEqual({
+        transactions: 4,
+        totals: [
+          { operation: 'purchase', currency: 'EUR', transactions: 1, amountMinor: 700 },
+          { operation: 'purchase', currency: 'USD', transactions: 2, amountMinor: 15000 },
+          refunds,
+        ],
+      });
+      expect(await stats('&operation=refund')).toEqual({ transactions: 1, totals: [refunds] });
+      expect(await stats('&createdTo=2020-01-01T00:00:00Z')).toEqual({
+        transactions: 0,
+        totals: [],
+      });
+    });
+
     it('returns a transaction with its postings, debit first', async () => {
       const event = newEvent({ operation: 'refund', amountMinor: 700 });
       const { ledgerTransactionId } = await record(event);
