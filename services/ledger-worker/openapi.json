@@ -566,6 +566,43 @@
         "operationId": "DeadLettersController_list",
         "parameters": [
           {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/FailedMessageStatus"
+            }
+          },
+          {
+            "name": "messageId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "mockpay:evt_01JF3Z8Q2M7X",
+              "type": "string"
+            }
+          },
+          {
+            "name": "deadLetteredFrom",
+            "required": false,
+            "in": "query",
+            "description": "Dead-lettered at or after this time (inclusive).",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "name": "deadLetteredTo",
+            "required": false,
+            "in": "query",
+            "description": "Dead-lettered before this time (exclusive).",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
             "name": "limit",
             "required": false,
             "in": "query",
@@ -582,23 +619,6 @@
             "in": "query",
             "description": "`nextCursor` from the previous page. Omit for the first (newest) page.",
             "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "status",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "$ref": "#/components/schemas/FailedMessageStatus"
-            }
-          },
-          {
-            "name": "messageId",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "example": "mockpay:evt_01JF3Z8Q2M7X",
               "type": "string"
             }
           }
@@ -619,6 +639,70 @@
           }
         },
         "summary": "List dead-lettered messages",
+        "tags": [
+          "dead-letters"
+        ]
+      }
+    },
+    "/dead-letters/stats": {
+      "get": {
+        "description": "Takes the same filters as the list, so it describes the same messages. No authentication yet.",
+        "operationId": "DeadLettersController_stats",
+        "parameters": [
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/FailedMessageStatus"
+            }
+          },
+          {
+            "name": "messageId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "mockpay:evt_01JF3Z8Q2M7X",
+              "type": "string"
+            }
+          },
+          {
+            "name": "deadLetteredFrom",
+            "required": false,
+            "in": "query",
+            "description": "Dead-lettered at or after this time (inclusive).",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "name": "deadLetteredTo",
+            "required": false,
+            "in": "query",
+            "description": "Dead-lettered before this time (exclusive).",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeadLetterStatsDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid filter."
+          }
+        },
+        "summary": "Count dead letters per status",
         "tags": [
           "dead-letters"
         ]
@@ -1323,6 +1407,31 @@
         "required": [
           "items",
           "nextCursor"
+        ]
+      },
+      "DeadLetterStatsDto": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "number",
+            "description": "Dead letters matching the filters.",
+            "example": 12
+          },
+          "pending": {
+            "type": "number",
+            "description": "Waiting for operations staff.",
+            "example": 3
+          },
+          "requeued": {
+            "type": "number",
+            "description": "Sent back to their queue.",
+            "example": 9
+          }
+        },
+        "required": [
+          "total",
+          "pending",
+          "requeued"
         ]
       },
       "FailedMessageDetailDto": {

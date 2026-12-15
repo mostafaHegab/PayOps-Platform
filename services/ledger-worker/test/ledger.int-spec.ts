@@ -573,6 +573,28 @@ describe('ledger-worker (integration)', () => {
       expect(letter.headers['x-dead-letter-id']).toBe(letter.id);
     });
 
+    it('counts dead letters per status, and filters by date', async () => {
+      const messageId = `${PROVIDER}:evt_stats_${randomUUID()}`;
+      const get = async (path: string, dates = '') => {
+        const res = await fetch(
+          `${baseUrl}/dead-letters${path}?messageId=${encodeURIComponent(messageId)}${dates}`,
+        );
+        return res.json();
+      };
+      await publishEvent({ provider: PROVIDER }, messageId, 'webhook.x.y');
+      const first = await deadLetterFor(messageId);
+      expect(await get('/stats')).toEqual({ total: 1, pending: 1, requeued: 0 });
+
+      // Still invalid, so it fails again and comes back as a second dead letter.
+      await requeue(first.id);
+      await deadLetterFor(messageId, 2);
+      expect(await get('/stats')).toEqual({ total: 2, pending: 1, requeued: 1 });
+
+      const before = '&deadLetteredTo=2020-01-01T00:00:00Z';
+      expect(await get('/stats', before)).toEqual({ total: 0, pending: 0, requeued: 0 });
+      expect(await get('', before)).toEqual({ items: [], nextCursor: null });
+    });
+
     it('stores a message that is not JSON (nacked, dead-lettered by RabbitMQ), and refuses to requeue it', async () => {
       const messageId = `${PROVIDER}:evt_notjson_${randomUUID()}`;
       channel.publish(WEBHOOK_EVENTS_EXCHANGE.name, 'webhook.x.y', Buffer.from('{not json'), {

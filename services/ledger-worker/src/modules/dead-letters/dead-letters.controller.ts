@@ -14,10 +14,13 @@ import { DeadLettersService } from './dead-letters.service';
 import {
   ApiDeadLettersControllerDocs,
   ApiGetDeadLetterDocs,
+  ApiGetDeadLetterStatsDocs,
   ApiListDeadLettersDocs,
   ApiRequeueDeadLetterDocs,
 } from './docs';
 import {
+  DeadLetterFiltersDto,
+  DeadLetterStatsDto,
   FailedMessageDetailDto,
   ListDeadLettersQueryDto,
   ListDeadLettersResponseDto,
@@ -35,6 +38,13 @@ export class DeadLettersController {
   @ApiListDeadLettersDocs()
   list(@Query() query: ListDeadLettersQueryDto): Promise<ListDeadLettersResponseDto> {
     return this.deadLetters.list(query);
+  }
+
+  // Before ':id': Nest matches routes in order, and would take "stats" for an id.
+  @Get('stats')
+  @ApiGetDeadLetterStatsDocs()
+  stats(@Query() filters: DeadLetterFiltersDto): Promise<DeadLetterStatsDto> {
+    return this.deadLetters.stats(filters);
   }
 
   @Get(':id')

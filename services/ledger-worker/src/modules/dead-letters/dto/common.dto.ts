@@ -1,4 +1,5 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsEnum, IsISO8601, IsOptional, IsString, Length } from 'class-validator';
 import { FailedMessageStatus } from '../enums';
 
 /** A dead letter without its body and headers: one row of the list. */
@@ -42,4 +43,34 @@ export class FailedMessageSummaryDto {
 
   @ApiProperty({ type: String, format: 'date-time', nullable: true })
   requeuedAt!: Date | null;
+}
+
+/** Filters of the list and its statistics. Every one is optional; they combine with AND. */
+export class DeadLetterFiltersDto {
+  @ApiPropertyOptional({ enum: FailedMessageStatus, enumName: 'FailedMessageStatus' })
+  @IsOptional()
+  @IsEnum(FailedMessageStatus)
+  status?: FailedMessageStatus;
+
+  @ApiPropertyOptional({ example: 'mockpay:evt_01JF3Z8Q2M7X' })
+  @IsOptional()
+  @IsString()
+  @Length(1, 300)
+  messageId?: string;
+
+  @ApiPropertyOptional({
+    format: 'date-time',
+    description: 'Dead-lettered at or after this time (inclusive).',
+  })
+  @IsOptional()
+  @IsISO8601({ strict: true })
+  deadLetteredFrom?: string;
+
+  @ApiPropertyOptional({
+    format: 'date-time',
+    description: 'Dead-lettered before this time (exclusive).',
+  })
+  @IsOptional()
+  @IsISO8601({ strict: true })
+  deadLetteredTo?: string;
 }

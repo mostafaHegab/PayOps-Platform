@@ -30,6 +30,7 @@ describe('/dead-letters (HTTP)', () => {
   let app: INestApplication;
   let baseUrl: string;
   const list = mockOf<'list'>();
+  const stats = mockOf<'stats'>();
   const findById = mockOf<'findById'>();
   const requeue = mockOf<'requeue'>();
 
@@ -37,7 +38,7 @@ describe('/dead-letters (HTTP)', () => {
     const moduleRef = await Test.createTestingModule({
       controllers: [DeadLettersController],
       providers: [
-        { provide: DeadLettersService, useValue: { list, findById, requeue } },
+        { provide: DeadLettersService, useValue: { list, stats, findById, requeue } },
         { provide: APP_PIPE, useValue: new ValidationPipe({ whitelist: true, transform: true }) },
       ],
     }).compile();
@@ -47,7 +48,7 @@ describe('/dead-letters (HTTP)', () => {
   });
 
   beforeEach(() => {
-    for (const mock of [list, findById, requeue]) mock.mockReset();
+    for (const mock of [list, stats, findById, requeue]) mock.mockReset();
     list.mockResolvedValue({ items: [], nextCursor: null });
     requeue.mockResolvedValue({
       id: ID,
@@ -59,22 +60,37 @@ describe('/dead-letters (HTTP)', () => {
   afterAll(() => app.close());
 
   it('passes the filters through', async () => {
-    const res = await fetch(`${baseUrl}?status=pending&limit=5&messageId=mockpay:evt_1`);
+    const res = await fetch(
+      `${baseUrl}?status=pending&limit=5&messageId=mockpay:evt_1&deadLetteredFrom=2026-12-01T00:00:00Z`,
+    );
     expect(res.status).toBe(200);
     expect(list).toHaveBeenCalledWith({
       status: 'pending',
       limit: 5,
       messageId: 'mockpay:evt_1',
+      deadLetteredFrom: '2026-12-01T00:00:00Z',
     });
   });
 
-  it.each([['status=done'], ['limit=0'], [`cursor=${'a'.repeat(65)}`]])(
-    'rejects %s with 400',
-    async (qs) => {
-      expect((await fetch(`${baseUrl}?${qs}`)).status).toBe(400);
-      expect(list).not.toHaveBeenCalled();
-    },
-  );
+  it('returns the statistics, not a dead letter with the id "stats"', async () => {
+    const counts = { total: 3, pending: 1, requeued: 2 };
+    stats.mockResolvedValue(counts);
+    const res = await fetch(`${baseUrl}/stats?deadLetteredTo=2026-12-02T00:00:00Z`);
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toEqual(counts);
+    expect(stats).toHaveBeenCalledWith({ deadLetteredTo: '2026-12-02T00:00:00Z' });
+    expect(findById).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['status=done'],
+    ['deadLetteredFrom=yesterday'],
+    ['limit=0'],
+    [`cursor=${'a'.repeat(65)}`],
+  ])('rejects %s with 400', async (qs) => {
+    expect((await fetch(`${baseUrl}?${qs}`)).status).toBe(400);
+    expect(list).not.toHaveBeenCalled();
+  });
 
   it('answers 400 for an id that is not a UUID, and passes 404 through', async () => {
     expect((await fetch(`${baseUrl}/abc`)).status).toBe(400);

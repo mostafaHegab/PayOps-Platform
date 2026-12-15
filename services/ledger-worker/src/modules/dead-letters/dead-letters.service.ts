@@ -7,9 +7,11 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { InjectRepository, RabbitmqService, decodeCursor, encodeCursor } from '@payops/common';
-import type { Repository } from 'typeorm';
+import type { Repository, SelectQueryBuilder } from 'typeorm';
 import {
   DEFAULT_PAGE_SIZE,
+  type DeadLetterFiltersDto,
+  type DeadLetterStatsDto,
   type FailedMessageDetailDto,
   type FailedMessageSummaryDto,
   type ListDeadLettersQueryDto,
@@ -75,12 +77,7 @@ export class DeadLettersService {
       .orderBy('f.deadLetteredAt', 'DESC')
       .addOrderBy('f.id', 'DESC')
       .limit(limit + 1);
-    if (query.status !== undefined) {
-      qb.andWhere('f.status = :status', { status: query.status });
-    }
-    if (query.messageId !== undefined) {
-      qb.andWhere('f.messageId = :messageId', { messageId: query.messageId });
-    }
+    applyFilters(qb, query);
     if (cursorId !== undefined) {
       qb.andWhere(
         '(f.deadLetteredAt, f.id) < (SELECT c.dead_lettered_at, c.id FROM failed_messages c WHERE c.id = :cursorId)',
@@ -102,6 +99,28 @@ export class DeadLettersService {
       items: page.map((row) => this.toSummary(row)),
       nextCursor: hasMore && last ? encodeCursor(last.id) : null,
     };
+  }
+
+  /**
+   * Counts the dead letters matching the filters, per status.
+   *
+   * @param filters Validated filters, the same as the list's.
+   * @returns The counts; `total` is the sum of the others.
+   */
+  async stats(filters: DeadLetterFiltersDto): Promise<DeadLetterStatsDto> {
+    const qb = this.failedMessages
+      .createQueryBuilder('f')
+      .select('f.status', 'status')
+      .addSelect('COUNT(*)', 'count')
+      .groupBy('f.status');
+    applyFilters(qb, filters);
+    // pg returns COUNT as a string. A status without rows isn't in the result at all.
+    const rows = await qb.getRawMany<{ status: FailedMessageStatus; count: string }>();
+    const countOf = (status: FailedMessageStatus) =>
+      Number(rows.find((row) => row.status === status)?.count ?? 0);
+    const pending = countOf(FailedMessageStatus.Pending);
+    const requeued = countOf(FailedMessageStatus.Requeued);
+    return { total: pending + requeued, pending, requeued };
   }
 
   /**
@@ -209,5 +228,30 @@ export class DeadLettersService {
       deadLetteredAt: row.deadLetteredAt,
       requeuedAt: row.requeuedAt,
     };
+  }
+}
+
+/**
+ * Adds the filters that are set to a query on failed_messages, aliased `f`. Shared by the
+ * list and the statistics, so both always describe the same messages.
+ *
+ * @param qb The query to add WHERE conditions to.
+ * @param filters Validated filters.
+ */
+function applyFilters(
+  qb: SelectQueryBuilder<FailedMessageEntity>,
+  filters: DeadLetterFiltersDto,
+): void {
+  if (filters.status !== undefined) {
+    qb.andWhere('f.status = :status', { status: filters.status });
+  }
+  if (filters.messageId !== undefined) {
+    qb.andWhere('f.messageId = :messageId', { messageId: filters.messageId });
+  }
+  if (filters.deadLetteredFrom !== undefined) {
+    qb.andWhere('f.deadLetteredAt >= :from', { from: new Date(filters.deadLetteredFrom) });
+  }
+  if (filters.deadLetteredTo !== undefined) {
+    qb.andWhere('f.deadLetteredAt < :to', { to: new Date(filters.deadLetteredTo) });
   }
 }

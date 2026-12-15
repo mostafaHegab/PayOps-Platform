@@ -752,6 +752,7 @@ yet**, like webhook-api's.
 | `POST /dead-letters/:id/requeue`             | Sends it back to its queue: `202`; `409` already requeued; `422` body not JSON  |
 
 - **Transaction filters:** `merchantId`, `provider`, `eventId`, `providerTransactionId`,
+| `GET /dead-letters/stats`                    | `{"total","pending","requeued"}`, for the same filters                          |
   `operation`, `currency`, `createdFrom` (inclusive), `createdTo` (exclusive); `limit` 1 to 100.
 - **Account filters:** `merchantId`, `type` (`provider_clearing` or `merchant_payable`),
   `currency` (`USD`, `GBP`, `EUR` or `EGP`), `createdFrom` (inclusive) and `createdTo` (exclusive), on when the
@@ -761,7 +762,8 @@ yet**, like webhook-api's.
   owes us), `merchant_payable` normally negative (we owe the merchant). An unknown merchant
   has no accounts (`200`, empty list). A balance that a JS number can't hold exactly answers
   `500` rather than a wrong amount.
-- **Dead-letter filters:** `status` (`pending` or `requeued`) and `messageId`.
+- **Dead-letter filters:** `status` (`pending` or `requeued`), `messageId`, `deadLetteredFrom`
+  (inclusive) and `deadLetteredTo` (exclusive).
 - **Requeue:** fix the cause first. The copy keeps its message id (the inbox still
   deduplicates it) and gets a full set of attempts. It happens once per dead letter, even
   under concurrent requests: `UPDATE ... WHERE status = 'pending'` locks the row, so the
