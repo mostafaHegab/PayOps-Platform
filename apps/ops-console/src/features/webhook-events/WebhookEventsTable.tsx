@@ -1,6 +1,7 @@
 import { Link } from 'react-router';
 import { formatDateTime, formatMoney } from '../../lib/format';
 import type { WebhookEvent } from './api';
+import { OperationBadge, StatusBadge } from './badges';
 import styles from './WebhookEventsTable.module.css';
 
 /** The list of events. Clicking a row opens that event's page. */
@@ -32,10 +33,14 @@ export function WebhookEventsTable({ events }: { events: WebhookEvent[] }) {
                   {event.eventId}
                 </Link>
               </td>
-              <td>{event.merchantId}</td>
-              <td>{event.transactionId}</td>
-              <td>{event.operation}</td>
-              <td className={styles[event.status]}>{event.status}</td>
+              <td className={styles.mono}>{event.merchantId}</td>
+              <td className={styles.mono}>{event.transactionId}</td>
+              <td>
+                <OperationBadge operation={event.operation} />
+              </td>
+              <td>
+                <StatusBadge status={event.status} />
+              </td>
               <td className={styles.amount}>{formatMoney(event.amountMinor, event.currency)}</td>
               <td>{event.source}</td>
             </tr>

@@ -20,8 +20,8 @@ export default defineConfig([
     },
   },
   {
-    // The static landing page's plain JavaScript.
-    files: ['landing/**/*.js'],
+    // Plain JavaScript: the static landing page, and the theme script both pages load.
+    files: ['landing/**/*.js', 'public/**/*.js'],
     extends: [js.configs.recommended],
     languageOptions: {
       globals: globals.browser,

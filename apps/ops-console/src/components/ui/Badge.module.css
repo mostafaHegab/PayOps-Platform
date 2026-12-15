@@ -1,0 +1,37 @@
+.badge {
+  display: inline-block;
+  padding: 2px 10px;
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  border-radius: 999px;
+  /* currentColor is the tone's text colour: the background is a light tint of it. Mixed with
+     the surface, not transparent, so it stays readable on a coloured card. */
+  background: color-mix(in srgb, currentColor 13%, var(--color-surface));
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+  letter-spacing: 0;
+}
+
+.teal {
+  color: var(--color-accent);
+}
+
+.blue {
+  color: var(--color-info);
+}
+
+.violet {
+  color: var(--color-violet);
+}
+
+.amber {
+  color: var(--color-warning);
+}
+
+.red {
+  color: var(--color-danger);
+}
+
+.grey {
+  color: var(--color-text);
+}

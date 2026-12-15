@@ -6,8 +6,9 @@
   margin-bottom: 16px;
   padding: 16px;
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-small);
+  border-radius: 14px;
   background: var(--color-surface);
+  box-shadow: var(--shadow);
 }
 
 .field {

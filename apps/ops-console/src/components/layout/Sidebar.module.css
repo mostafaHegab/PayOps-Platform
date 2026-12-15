@@ -7,8 +7,7 @@
   height: calc(100vh - var(--header-height));
   padding: 16px 12px;
   overflow-y: auto;
-  border-right: 1px solid var(--color-border);
-  background: var(--color-surface);
+  background: linear-gradient(180deg, var(--sidebar-bg-start), var(--sidebar-bg-end));
   /* visibility is in the list so the sidebar stays visible until it has finished sliding out. */
   transition:
     margin-left 200ms ease,
@@ -37,23 +36,30 @@
 }
 
 .link {
-  display: block;
-  padding: 8px 12px;
-  border-radius: var(--radius-small);
-  color: var(--color-text);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  color: var(--sidebar-text);
   font-size: 15px;
   font-weight: 500;
   text-decoration: none;
 }
 
 .link:hover {
-  background: var(--color-surface-muted);
-  color: var(--color-heading);
+  background: rgba(255, 255, 255, 0.07);
+  color: #fff;
+}
+
+.link:focus-visible {
+  outline-color: #5eead4; /* the theme's accent is too dark on this background */
 }
 
 .link[aria-current='page'] {
-  background: var(--color-accent-soft);
-  color: var(--color-accent);
+  background: rgba(45, 212, 191, 0.2);
+  box-shadow: inset 3px 0 #2dd4bf;
+  color: #fff;
 }
 
 /* Phones: the sidebar lies over the page instead of squeezing it. */

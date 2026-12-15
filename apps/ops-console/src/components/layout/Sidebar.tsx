@@ -1,11 +1,12 @@
 import { NavLink } from 'react-router';
+import { Icon, type IconName } from '../ui/Icon';
 import styles from './Sidebar.module.css';
 
 // Paths are relative to the router's basename, /dashboard (App.tsx).
-const links = [
-  { label: 'Home', to: '/' },
-  { label: 'Webhook events', to: '/webhook-events' },
-  { label: 'Ledger accounts', to: '/ledger-accounts' },
+const links: { label: string; to: string; icon: IconName }[] = [
+  { label: 'Home', to: '/', icon: 'home' },
+  { label: 'Webhook events', to: '/webhook-events', icon: 'inbox' },
+  { label: 'Ledger accounts', to: '/ledger-accounts', icon: 'ledger' },
 ];
 
 interface SidebarProps {
@@ -32,6 +33,7 @@ export function Sidebar({ id, open, onNavigate }: SidebarProps) {
             {/* NavLink sets aria-current="page" on the current page's link, which the CSS
                 highlights. */}
             <NavLink className={styles.link} to={link.to} onClick={onNavigate}>
+              <Icon name={link.icon} />
               {link.label}
             </NavLink>
           </li>

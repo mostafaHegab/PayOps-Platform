@@ -11,7 +11,7 @@
   background: var(--color-surface);
 }
 
-.toggle {
+.iconButton {
   display: grid;
   place-items: center;
   width: 40px;
@@ -24,8 +24,22 @@
   cursor: pointer;
 }
 
-.toggle:hover {
+.iconButton:hover {
   background: var(--color-surface-muted);
+}
+
+.theme {
+  margin-left: auto; /* pushes it to the right edge */
+}
+
+.mark {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #14b8a6, #0b5f73);
+  color: #fff;
 }
 
 .name {

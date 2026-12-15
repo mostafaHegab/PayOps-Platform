@@ -54,7 +54,10 @@ export function WebhookEventsPage() {
   return (
     <>
       <div className={styles.heading}>
-        <h1>Webhook events</h1>
+        <div>
+          <h1>Webhook events</h1>
+          <p>What payment providers sent us, newest first.</p>
+        </div>
         {/* A copy is a new object, so React sees a change and the effect runs again. */}
         <Button disabled={loading} onClick={() => search({ ...filters })}>
           Refresh

@@ -1,21 +1,33 @@
-/* Design tokens and base styles for the React app, in the landing page's colours
-   (landing/landing.css). Components style themselves with CSS Modules (*.module.css). */
+/* Design tokens and base styles for the React app, on the landing page's teal. Components style themselves with CSS Modules (*.module.css). */
 
+/* light-dark(a, b) is a in light mode and b in dark mode, as set by color-scheme. Without
+   data-theme (before the app starts) that is the system setting. */
 :root {
-  --color-bg: #f7f8fa;
-  --color-surface: #ffffff;
-  --color-surface-muted: #eef1f5;
-  --color-border: #dde2ea;
-  --color-text: #4a5568;
-  --color-heading: #111827;
-  --color-accent: #0f766e;
-  --color-accent-soft: rgba(15, 118, 110, 0.1);
-  --color-warning: #b45309;
-  --color-danger: #b91c1c;
+  --color-bg: light-dark(#edf4f5, #08171c);
+  --color-surface: light-dark(#ffffff, #0f252c);
+  --color-surface-muted: light-dark(#e3eeef, #16333b);
+  --color-border: light-dark(#cddddf, #22444d);
+  --color-text: light-dark(#45606a, #a3bfc5);
+  --color-heading: light-dark(#0b2a33, #eefafa);
+  --color-accent: light-dark(#0b756c, #2dd4bf);
+  --color-accent-strong: light-dark(#095c55, #5eead4);
+  --color-accent-soft: light-dark(rgba(11, 117, 108, 0.12), rgba(45, 212, 191, 0.14));
+  --color-info: light-dark(#1b5cb8, #82b7ff);
+  --color-violet: light-dark(#6540b8, #bda9ff);
+  --color-warning: light-dark(#964506, #fbbf24);
+  --color-danger: light-dark(#b01c2b, #ff8a8a);
+
+  /* The sidebar is dark teal in both themes. */
+  --sidebar-bg-start: light-dark(#0c4a50, #0d3a41);
+  --sidebar-bg-end: light-dark(#0a2c37, #0a2029);
+  --sidebar-text: #bcd9da;
 
   --radius-small: 6px;
-  --shadow: 0 1px 2px rgba(17, 24, 39, 0.06), 0 4px 12px rgba(17, 24, 39, 0.06);
+  --shadow:
+    0 1px 2px light-dark(rgba(11, 42, 51, 0.07), rgba(0, 0, 0, 0.4)),
+    0 4px 12px light-dark(rgba(11, 42, 51, 0.07), rgba(0, 0, 0, 0.3));
   --header-height: 64px;
+  --font-mono: ui-monospace, 'Cascadia Code', Consolas, monospace;
 
   color-scheme: light dark;
   font-family: system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
@@ -24,20 +36,13 @@
   background: var(--color-bg);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --color-bg: #0b1017;
-    --color-surface: #121923;
-    --color-surface-muted: #1a2330;
-    --color-border: #263142;
-    --color-text: #a7b1c2;
-    --color-heading: #f3f5f8;
-    --color-accent: #2dd4bf;
-    --color-accent-soft: rgba(45, 212, 191, 0.12);
-    --color-warning: #fbbf24;
-    --color-danger: #f87171;
-    --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 4px 12px rgba(0, 0, 0, 0.3);
-  }
+/* Set by the header's light/dark button (ThemeToggle.tsx). */
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
 }
 
 *,

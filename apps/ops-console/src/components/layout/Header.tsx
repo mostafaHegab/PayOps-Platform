@@ -1,4 +1,6 @@
+import { Icon } from '../ui/Icon';
 import styles from './Header.module.css';
+import { ThemeToggle } from './ThemeToggle';
 
 interface HeaderProps {
   sidebarId: string;
@@ -7,7 +9,8 @@ interface HeaderProps {
 }
 
 /**
- * The top bar: the button that shows or hides the sidebar, and the app name.
+ * The top bar: the button that shows or hides the sidebar, the app name, and the
+ * light/dark switch.
  */
 export function Header({ sidebarId, sidebarOpen, onToggleSidebar }: HeaderProps) {
   return (
@@ -15,7 +18,7 @@ export function Header({ sidebarId, sidebarOpen, onToggleSidebar }: HeaderProps)
       {/* The label stays the same; aria-expanded tells screen readers the current state. */}
       <button
         type="button"
-        className={styles.toggle}
+        className={styles.iconButton}
         aria-label="Sidebar"
         aria-controls={sidebarId}
         aria-expanded={sidebarOpen}
@@ -33,9 +36,13 @@ export function Header({ sidebarId, sidebarOpen, onToggleSidebar }: HeaderProps)
           <path d="M4 6h16M4 12h16M4 18h16" />
         </svg>
       </button>
+      <span className={styles.mark}>
+        <Icon name="logo" />
+      </span>
       <span className={styles.name}>
         PayOps <span className={styles.product}>Ops Console</span>
       </span>
+      <ThemeToggle />
     </header>
   );
 }

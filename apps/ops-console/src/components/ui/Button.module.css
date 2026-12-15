@@ -21,6 +21,10 @@
   color: var(--color-surface);
 }
 
+.primary:hover:enabled {
+  background: var(--color-accent-strong);
+}
+
 .secondary {
   background: var(--color-surface);
   color: var(--color-heading);

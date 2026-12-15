@@ -2,11 +2,13 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { Button } from '../../components/ui/Button';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
+import { Icon, type IconName } from '../../components/ui/Icon';
 import { Spinner } from '../../components/ui/Spinner';
 import { Toast } from '../../components/ui/Toast';
 import { getErrorMessage } from '../../lib/api';
 import { formatDateTime, formatMoney } from '../../lib/format';
 import { getWebhookEvent, replayWebhookEvent, type WebhookEventDetail } from './api';
+import { OperationBadge, StatusBadge } from './badges';
 import styles from './WebhookEventPage.module.css';
 
 /** The page of one event, at /dashboard/webhook-events/:id: all its fields, and replay. */
@@ -49,12 +51,12 @@ export function WebhookEventPage() {
 
       {event && (
         <>
-          <header className={`${styles.card} ${styles.summary}`}>
+          <header className={`${styles.card} ${styles.summary} ${styles[event.status]}`}>
             <div>
-              <p className={styles.operation}>{event.operation}</p>
+              <OperationBadge operation={event.operation} />
               <h1 className={styles.amount}>
                 {formatMoney(event.amountMinor, event.currency)}
-                <span className={`${styles.status} ${styles[event.status]}`}>{event.status}</span>
+                <StatusBadge status={event.status} />
               </h1>
               <p>Received {formatDateTime(event.receivedAt)}</p>
             </div>
@@ -65,7 +67,7 @@ export function WebhookEventPage() {
 
           <div className={styles.grid}>
             <section className={styles.card}>
-              <h2>Payment</h2>
+              <CardTitle icon="card" text="Payment" />
               <dl className={styles.fields}>
                 <Field label="Merchant" value={event.merchantId} />
                 <Field label="Merchant order" value={event.merchantOrderId} />
@@ -75,7 +77,7 @@ export function WebhookEventPage() {
             </section>
 
             <section className={styles.card}>
-              <h2>Event</h2>
+              <CardTitle icon="inbox" text="Event" />
               <dl className={styles.fields}>
                 <Field label="Event ID" value={event.eventId} />
                 <Field label="Provider" value={event.provider} />
@@ -88,7 +90,7 @@ export function WebhookEventPage() {
             </section>
 
             <section className={`${styles.card} ${styles.wide}`}>
-              <h2>Metadata</h2>
+              <CardTitle icon="code" text="Metadata" />
               {event.metadata ? (
                 <pre className={styles.metadata}>{JSON.stringify(event.metadata, null, 2)}</pre>
               ) : (
@@ -116,6 +118,18 @@ export function WebhookEventPage() {
         <Toast kind="error" message={error} onClose={event ? () => setError(null) : undefined} />
       )}
     </>
+  );
+}
+
+/** A card's heading, with its icon. */
+function CardTitle({ icon, text }: { icon: IconName; text: string }) {
+  return (
+    <h2 className={styles.cardTitle}>
+      <span className={styles.cardIcon}>
+        <Icon name={icon} size={18} />
+      </span>
+      {text}
+    </h2>
   );
 }
 
