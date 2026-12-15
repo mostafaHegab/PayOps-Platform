@@ -1,0 +1,57 @@
+.postings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.posting {
+  padding: 16px 20px;
+  border: 1px solid color-mix(in srgb, var(--tone) 40%, var(--color-border));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--tone) 8%, var(--color-surface));
+  font-size: 14px;
+}
+
+/* The colours of the debit and credit badges. */
+.debit {
+  --tone: var(--color-info);
+}
+
+.credit {
+  --tone: var(--color-violet);
+}
+
+.account {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.amount {
+  margin: 4px 0;
+  color: var(--color-heading);
+  font-size: 1.6rem;
+  font-weight: 700;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+
+.balanced,
+.unbalanced {
+  margin-top: 14px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.balanced {
+  color: var(--color-accent);
+}
+
+.unbalanced {
+  color: var(--color-danger);
+}

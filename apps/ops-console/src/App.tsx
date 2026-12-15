@@ -5,7 +5,8 @@ import { HomePage } from './features/home/HomePage';
 import { LedgerAccountsPage } from './features/ledger-accounts/LedgerAccountsPage';
 import { LedgerTransactionPage } from './features/ledger-accounts/LedgerTransactionPage';
 import { LedgerTransactionsPage } from './features/ledger-accounts/LedgerTransactionsPage';
-import { MerchantsAccountsPage } from './features/ledger-accounts/MerchantsAccountsPage';
+import { MerchantPage } from './features/ledger-accounts/MerchantPage';
+import { MerchantsPage } from './features/ledger-accounts/MerchantsPage';
 import { WebhookEventPage } from './features/webhook-events/WebhookEventPage';
 import { WebhookEventsPage } from './features/webhook-events/WebhookEventsPage';
 
@@ -24,7 +25,8 @@ export default function App() {
           <Route path="webhook-events" element={<WebhookEventsPage />} />
           <Route path="webhook-events/:id" element={<WebhookEventPage />} />
           <Route path="ledger-accounts" element={<LedgerAccountsPage />} />
-          <Route path="ledger-accounts/merchants" element={<MerchantsAccountsPage />} />
+          <Route path="ledger-accounts/merchants" element={<MerchantsPage />} />
+          <Route path="ledger-accounts/merchants/:merchantId" element={<MerchantPage />} />
           <Route path="ledger-accounts/transactions" element={<LedgerTransactionsPage />} />
           <Route path="ledger-accounts/dead-letter" element={<DeadLetterPage />} />
           <Route path="ledger-accounts/transactions/:id" element={<LedgerTransactionPage />} />

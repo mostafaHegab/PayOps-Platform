@@ -71,7 +71,7 @@ export function LedgerResults({ initialFilters }: { initialFilters: LedgerFilter
       {hasRows && (
         <>
           <h2>{merchantId ? 'Transactions' : 'Transactions, all merchants'}</h2>
-          <LedgerTransactionsTable transactions={transactions} />
+          <LedgerTransactionsTable transactions={transactions} showMerchant={!merchantId} />
         </>
       )}
       {loading && <Spinner />}

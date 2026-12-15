@@ -17,15 +17,23 @@ export function TextField({ label, name, value }: FieldProps) {
   );
 }
 
+interface SelectFieldProps extends FieldProps {
+  options: string[];
+  /** What to show for an option, when it isn't the value itself. */
+  labels?: Record<string, string>;
+}
+
 /** A filter with a fixed list of values. */
-export function SelectField({ label, name, value, options }: FieldProps & { options: string[] }) {
+export function SelectField({ label, name, value, options, labels = {} }: SelectFieldProps) {
   return (
     <label className={styles.field}>
       {label}
       <select className={styles.control} name={name} defaultValue={value ?? ''}>
         <option value="">All</option>
         {options.map((option) => (
-          <option key={option}>{option}</option>
+          <option key={option} value={option}>
+            {labels[option] ?? option}
+          </option>
         ))}
       </select>
     </label>

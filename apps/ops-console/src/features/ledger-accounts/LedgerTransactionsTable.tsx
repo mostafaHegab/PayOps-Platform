@@ -1,12 +1,24 @@
-import { Link, useLocation } from 'react-router';
+import { Link, useLocation, type Location } from 'react-router';
 import { OperationBadge } from '../../components/ui/OperationBadge';
 import styles from '../../components/ui/Table.module.css';
 import { formatDateTime, formatMoney } from '../../lib/format';
 import type { LedgerTransaction } from './api';
 
+interface LedgerTransactionsTableProps {
+  transactions: LedgerTransaction[];
+  /** false for one merchant's transactions: the column would repeat the same value. */
+  showMerchant: boolean;
+}
+
 /** The list of transactions. Clicking a row opens that transaction's page. */
-export function LedgerTransactionsTable({ transactions }: { transactions: LedgerTransaction[] }) {
-  const { search } = useLocation();
+export function LedgerTransactionsTable({
+  transactions,
+  showMerchant,
+}: LedgerTransactionsTableProps) {
+  // Tells the transaction's page where to go back to: this list is on two pages. The page's
+  // own state goes along, so that its back link still works after coming back.
+  const { pathname, search, state } = useLocation() as Location<unknown>;
+  const from = { path: pathname + search, state };
   return (
     <div className={styles.scroll}>
       <table className={styles.table}>
@@ -15,8 +27,8 @@ export function LedgerTransactionsTable({ transactions }: { transactions: Ledger
             <th>Recorded</th>
             <th>Operation</th>
             <th>Event ID</th>
-            <th>Payment</th>
-            <th>Merchant</th>
+            <th>Provider transaction ID</th>
+            {showMerchant && <th>Merchant</th>}
             <th className={styles.amount}>Amount</th>
           </tr>
         </thead>
@@ -28,18 +40,17 @@ export function LedgerTransactionsTable({ transactions }: { transactions: Ledger
                 <OperationBadge operation={transaction.operation} />
               </td>
               <td>
-                {/* The CSS stretches this link over the whole row. `state` tells the next
-                    page which search to go back to. */}
+                {/* The CSS stretches this link over the whole row. */}
                 <Link
                   className={styles.open}
                   to={`/ledger-accounts/transactions/${transaction.id}`}
-                  state={{ search }}
+                  state={{ from }}
                 >
                   {transaction.eventId}
                 </Link>
               </td>
               <td className={styles.mono}>{transaction.providerTransactionId}</td>
-              <td className={styles.mono}>{transaction.merchantId}</td>
+              {showMerchant && <td className={styles.mono}>{transaction.merchantId}</td>}
               <td className={styles.amount}>
                 {formatMoney(transaction.amountMinor, transaction.currency)}
               </td>

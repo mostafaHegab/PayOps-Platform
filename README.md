@@ -76,16 +76,25 @@ the URL (`?range=7d&status=failed`). IDs match exactly, and days are in the brow
 - A row opens the event's page (`/dashboard/webhook-events/:id`) with its metadata and a
   **Replay event** button.
 
-The sidebar's **Ledger Accounts** group has three pages, empty for now (planned):
-`/dashboard/ledger-accounts/merchants`, `/transactions` and `/dead-letter`. Until they are built,
+The sidebar's **Ledger Accounts** group has three pages:
+
+- **Merchants** (`/dashboard/ledger-accounts/merchants`) has one row per merchant
+  with its current balances, filtered by merchant ID, type and currency. The date range is when the
+  account was created; it doesn't change the balances. Cards count the matching accounts and
+  merchants, and give the net balance per account type and currency.
+  A row opens the merchant's page (`/merchants/:merchantId`): its current balances and its
+  transactions, with a date range and filters on operation and currency.
+- **Transactions** (`/transactions`) and **Dead Letter** (`/dead-letter`) are empty (planned).
+
+Until they are built,
 `/dashboard/ledger-accounts` (linked from the home page) shows the ledger, read-only:
 
 - It opens on the latest ledger transactions of every merchant. Filtering by a merchant ID also
   shows that merchant's current account balances, which the date and operation filters don't
-  change. There is no list of all accounts, because the ledger API has none.
+  change.
 - Balances are shown as a debit or credit amount and who owes whom, not as signed numbers.
-- A row opens the transaction's page (`/dashboard/ledger-accounts/transactions/:id`) with its
-  postings and the debit and credit totals.
+- A row opens the transaction's page (`/dashboard/ledger-accounts/transactions/:id`) with what it
+  did to each account (its postings) and a check that debits equal credits.
 
 `pnpm dev ops-console` forwards `/api/webhook-events`, `/api/ledger` and `/api/dead-letters` to the
 services on ports 3000 and 3001 (`vite.config.ts`; override with `WEBHOOK_API_URL` and
@@ -732,17 +741,23 @@ never lost, no tight loop.
 Served on the ops host under `/api` (`https://ops.payops.local/api/...`) with **no authentication
 yet**, like webhook-api's.
 
-| Endpoint                                     | Returns                                                                        |
-| -------------------------------------------- | ------------------------------------------------------------------------------ |
-| `GET /ledger/transactions`                   | Newest first, cursor-paginated (as `/webhook-events`)                          |
-| `GET /ledger/transactions/:id`               | One transaction with its postings (debits first) and their account types       |
-| `GET /ledger/merchants/:merchantId/balances` | Each account's balance: `SUM` of its postings, computed per request            |
-| `GET /dead-letters`                          | Dead letters, newest first, cursor-paginated, without body and headers         |
-| `GET /dead-letters/:id`                      | One dead letter with its body and headers                                      |
-| `POST /dead-letters/:id/requeue`             | Sends it back to its queue: `202`; `409` already requeued; `422` body not JSON |
+| Endpoint                                     | Returns                                                                         |
+| -------------------------------------------- | ------------------------------------------------------------------------------- |
+| `GET /ledger/transactions`                   | Newest first, cursor-paginated (as `/webhook-events`)                           |
+| `GET /ledger/transactions/:id`               | One transaction with its postings (debits first) and their account types        |
+| `GET /ledger/merchants`                      | Merchants with their account balances, by merchant id, cursor-paginated         |
+| `GET /ledger/accounts/stats`                 | Accounts, merchants and net balance per type and currency, for the same filters |
+| `GET /ledger/merchants/:merchantId/balances` | Each account's balance: `SUM` of its postings, computed per request             |
+| `GET /dead-letters`                          | Dead letters, newest first, cursor-paginated, without body and headers          |
+| `GET /dead-letters/:id`                      | One dead letter with its body and headers                                       |
+| `POST /dead-letters/:id/requeue`             | Sends it back to its queue: `202`; `409` already requeued; `422` body not JSON  |
 
 - **Transaction filters:** `merchantId`, `provider`, `eventId`, `providerTransactionId`,
-  `operation`, `createdFrom` (inclusive), `createdTo` (exclusive); `limit` 1 to 100.
+  `operation`, `currency`, `createdFrom` (inclusive), `createdTo` (exclusive); `limit` 1 to 100.
+- **Account filters:** `merchantId`, `type` (`provider_clearing` or `merchant_payable`),
+  `currency` (`USD`, `GBP`, `EUR` or `EGP`), `createdFrom` (inclusive) and `createdTo` (exclusive), on when the
+  account was created; `limit` is 1 to 100 merchants. They apply to the accounts: a merchant is
+  listed with its matching accounts only. Balances always include every posting.
 - **Balances** are signed minor units: `provider_clearing` is normally positive (the provider
   owes us), `merchant_payable` normally negative (we owe the merchant). An unknown merchant
   has no accounts (`200`, empty list). A balance that a JS number can't hold exactly answers

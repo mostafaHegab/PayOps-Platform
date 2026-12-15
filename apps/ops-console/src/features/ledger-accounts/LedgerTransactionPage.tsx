@@ -8,14 +8,14 @@ import { Toast } from '../../components/ui/Toast';
 import { getErrorMessage } from '../../lib/api';
 import { formatDateTime, formatMoney } from '../../lib/format';
 import { getLedgerTransaction, type LedgerTransactionDetail } from './api';
-import { PostingsTable } from './PostingsTable';
+import { Postings } from './Postings';
 
 /** The page of one transaction, at /dashboard/ledger-accounts/transactions/:id. */
 export function LedgerTransactionPage() {
   // The :id part of the URL. The route always has one; '' only satisfies TypeScript.
   const { id = '' } = useParams();
   // Set by the link in the table; null when the page was opened from its URL.
-  const state = useLocation().state as { search?: string } | null;
+  const state = useLocation().state as { from?: { path: string; state: unknown } } | null;
   const [transaction, setTransaction] = useState<LedgerTransactionDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -27,8 +27,12 @@ export function LedgerTransactionPage() {
 
   return (
     <>
-      <Link className={cardStyles.back} to={`/ledger-accounts${state?.search ?? ''}`}>
-        ← Back to ledger accounts
+      <Link
+        className={cardStyles.back}
+        to={state?.from?.path ?? '/ledger-accounts'}
+        state={state?.from?.state}
+      >
+        ← Back
       </Link>
 
       {!transaction && !error && <Spinner />}
@@ -47,14 +51,14 @@ export function LedgerTransactionPage() {
           </header>
 
           <div className={cardStyles.grid}>
-            <Card icon="ledger" title="Postings" wide>
-              <PostingsTable postings={transaction.postings} currency={transaction.currency} />
+            <Card icon="ledger" title="What changed" wide>
+              <Postings postings={transaction.postings} currency={transaction.currency} />
             </Card>
 
             <Card icon="card" title="Payment">
               <dl className={cardStyles.fields}>
                 <Field label="Merchant" value={transaction.merchantId} />
-                <Field label="Payment" value={transaction.providerTransactionId} />
+                <Field label="Provider transaction ID" value={transaction.providerTransactionId} />
                 <Field label="Currency" value={transaction.currency} />
               </dl>
             </Card>

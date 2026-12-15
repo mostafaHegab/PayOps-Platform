@@ -1,8 +1,8 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { describeBalance } from '../accounts';
+import { describeBalance, describePosting } from '../accounts';
 import * as api from '../api';
 import { LedgerAccountsPage } from '../LedgerAccountsPage';
 import { LedgerTransactionPage } from '../LedgerTransactionPage';
@@ -72,10 +72,21 @@ it.each([
   expect(describeBalance(type, balance)).toBe(expected);
 });
 
+it.each([
+  // A purchase or capture, then a refund or chargeback.
+  ['provider_clearing', 100, 'The provider owes us more'],
+  ['merchant_payable', -100, 'We owe the merchant more'],
+  ['merchant_payable', 100, 'We owe the merchant less'],
+  ['provider_clearing', -100, 'The provider owes us less'],
+] as const)('describes a %s posting of %i', (type, amount, expected) => {
+  expect(describePosting(type, amount)).toBe(expected);
+});
+
 it('opens on all transactions, without balances', async () => {
   open();
   await screen.findByText('evt_1');
   screen.getByText(/Filter by a merchant ID/);
+  screen.getByRole('columnheader', { name: 'Merchant' });
   expect(getLedgerTransactions).toHaveBeenCalledExactlyOnceWith({});
   expect(getMerchantBalances).not.toHaveBeenCalled();
 });
@@ -91,6 +102,7 @@ it('filters by merchant, and Clear shows everyone again', async () => {
   await filterByMerchant(' mrc_1001 ');
   await screen.findByText('$75.00'); // no minus sign: the badge says credit
   screen.getByText('credit');
+  expect(screen.queryByRole('columnheader', { name: 'Merchant' })).toBeNull(); // all the same
   screen.getByText(/We owe the merchant · 1 posting$/);
   expect(getMerchantBalances).toHaveBeenCalledWith('mrc_1001');
   expect(getLedgerTransactions).toHaveBeenLastCalledWith({ merchantId: 'mrc_1001' });
@@ -161,15 +173,14 @@ it('shows an error, and Refresh tries again', async () => {
   expect(screen.queryByRole('alert')).toBeNull();
 });
 
-it('opens a transaction with equal totals, and goes back to the same filters', async () => {
+it('opens a transaction, checks that it balances, and goes back to the same filters', async () => {
   open('/ledger-accounts?merchantId=mrc_1001');
   await userEvent.click(await screen.findByText('evt_1'));
-  const total = await screen.findByRole('row', { name: /^Total/ });
-  expect(within(total).getAllByText('$150.00')).toHaveLength(2);
+  await screen.findByText('✓ Balanced: debits and credits are both $150.00');
   screen.getByText('$100.10');
   expect(getLedgerTransaction).toHaveBeenCalledWith('id-1');
 
-  await userEvent.click(screen.getByText(/Back to ledger accounts/));
+  await userEvent.click(screen.getByText(/← Back/));
   await screen.findByText('$75.00');
   screen.getByText('Filters (1)');
 });

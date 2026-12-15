@@ -1,0 +1,16 @@
+.total {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  padding: 3px 0;
+  color: var(--color-heading);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* In a statistics card: between the table's size and the size of a count. */
+dd .total {
+  font-size: 1.2rem;
+  font-weight: 700;
+}

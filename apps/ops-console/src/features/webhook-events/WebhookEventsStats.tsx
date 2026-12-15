@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
+import { StatCard, StatCards, StatsError } from '../../components/ui/StatCards';
 import { getErrorMessage } from '../../lib/api';
 import { getWebhookEventStats, type WebhookEventFilters, type WebhookEventStats } from './api';
-import styles from './WebhookEventsStats.module.css';
 
 const cards = [
-  { name: 'total', label: 'Total events' },
-  { name: 'succeeded', label: 'Succeeded' },
-  { name: 'failed', label: 'Failed' },
-  { name: 'pending', label: 'Pending' },
+  { name: 'total', label: 'Total events', tone: 'blue' },
+  { name: 'succeeded', label: 'Succeeded', tone: 'teal' },
+  { name: 'failed', label: 'Failed', tone: 'red' },
+  { name: 'pending', label: 'Pending', tone: 'amber' },
 ] as const;
 
 const number = new Intl.NumberFormat('en-US');
@@ -28,23 +28,25 @@ export function WebhookEventsStats({ filters }: { filters: WebhookEventFilters }
   }, [filters]);
 
   if (error) {
-    return <p className={styles.error}>Could not load the statistics: {error}</p>;
+    return <StatsError message={error} />;
   }
 
   return (
-    <dl className={styles.cards}>
-      {cards.map(({ name, label }) => (
-        <div key={name} className={`${styles.card} ${styles[name]}`}>
-          <dt>{label}</dt>
-          <dd className={styles.value}>{stats ? number.format(stats[name]) : '…'}</dd>
-          <dd className={styles.share}>
-            {name !== 'total' &&
-              stats !== null &&
-              stats.total > 0 &&
-              `${percent.format(stats[name] / stats.total)} of events`}
-          </dd>
-        </div>
+    <StatCards>
+      {cards.map(({ name, label, tone }) => (
+        <StatCard
+          key={name}
+          label={label}
+          tone={tone}
+          value={stats ? number.format(stats[name]) : '…'}
+          note={
+            name !== 'total' &&
+            stats !== null &&
+            stats.total > 0 &&
+            `${percent.format(stats[name] / stats.total)} of events`
+          }
+        />
       ))}
-    </dl>
+    </StatCards>
   );
 }

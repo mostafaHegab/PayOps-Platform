@@ -11,6 +11,43 @@ export interface AccountBalance {
   postingCount: number;
 }
 
+/** A merchant in the list, with the accounts that match the filters. */
+export interface LedgerMerchant {
+  merchantId: string;
+  /** When the first of those accounts was created. */
+  createdAt: string;
+  accounts: AccountBalance[];
+}
+
+/** The net balance of one type of account in one currency. */
+export interface AccountTypeTotal {
+  type: AccountType;
+  currency: string;
+  /** Signed minor units: positive is a debit balance, negative a credit balance. */
+  balanceMinor: number;
+}
+
+export interface LedgerAccountStats {
+  accounts: number;
+  merchants: number;
+  totals: AccountTypeTotal[];
+}
+
+/** Query parameters of the merchant list and its statistics. Axios leaves out the ones that are undefined. */
+export interface LedgerAccountFilters {
+  merchantId?: string;
+  type?: string;
+  currency?: string;
+  createdFrom?: string;
+  createdTo?: string;
+}
+
+export interface LedgerMerchantsPageResult {
+  items: LedgerMerchant[];
+  /** Send it back to get the next page; null on the last one. */
+  nextCursor: string | null;
+}
+
 export interface LedgerTransaction {
   id: string;
   merchantId: string;
@@ -48,8 +85,28 @@ export interface LedgerTransactionsPageResult {
 export interface LedgerFilters {
   merchantId?: string;
   operation?: string;
+  currency?: string;
   createdFrom?: string;
   createdTo?: string;
+}
+
+/** Gets one page of merchants with their account balances, by merchant id. */
+export async function getLedgerMerchants(
+  filters: LedgerAccountFilters,
+  cursor?: string,
+): Promise<LedgerMerchantsPageResult> {
+  const response = await api.get<LedgerMerchantsPageResult>('/ledger/merchants', {
+    params: { ...filters, cursor },
+  });
+  return response.data;
+}
+
+/** Counts the accounts matching the filters and sums their balances. */
+export async function getLedgerAccountStats(
+  filters: LedgerAccountFilters,
+): Promise<LedgerAccountStats> {
+  const response = await api.get<LedgerAccountStats>('/ledger/accounts/stats', { params: filters });
+  return response.data;
 }
 
 /** Gets a merchant's accounts with their balances. Empty for a merchant the ledger doesn't know. */

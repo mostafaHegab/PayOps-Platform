@@ -26,7 +26,7 @@ it('opens and closes the ledger group without leaving the page', async () => {
 });
 
 it.each([
-  ['Merchants Accounts', '/ledger-accounts/merchants'],
+  ['Merchants', '/ledger-accounts/merchants'],
   ['Transactions', '/ledger-accounts/transactions'],
   ['Dead Letter', '/ledger-accounts/dead-letter'],
 ])('starts open on the %s page, with its link marked', (name, path) => {

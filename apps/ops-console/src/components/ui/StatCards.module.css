@@ -25,20 +25,24 @@
   font-size: 14px;
 }
 
-.total {
+.blue {
   --tone: var(--color-info);
 }
 
-.succeeded {
+.teal {
   --tone: var(--color-accent);
 }
 
-.failed {
+.red {
   --tone: var(--color-danger);
 }
 
-.pending {
+.amber {
   --tone: var(--color-warning);
+}
+
+.violet {
+  --tone: var(--color-violet);
 }
 
 .card dt {
@@ -57,7 +61,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-.share {
+.note {
   min-height: 1.6em; /* the card keeps its height before the numbers arrive */
   font-size: 13px;
 }

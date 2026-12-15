@@ -5,10 +5,8 @@ import { Button } from '../../components/ui/Button';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { readDateRange, toTimes } from '../../lib/dateRange';
 import { useUrlFilters } from '../../lib/useUrlFilters';
+import { ledgerOperations } from './accounts';
 import { LedgerResults } from './LedgerResults';
-
-// The operations that move money; the ledger has no others.
-const operations = ['purchase', 'capture', 'refund', 'chargeback'];
 
 /** The ledger page: the filters, one merchant's balances, and the transactions. */
 export function LedgerAccountsPage() {
@@ -33,7 +31,7 @@ export function LedgerAccountsPage() {
             label="Operation"
             name="operation"
             value={params.get('operation')}
-            options={operations}
+            options={ledgerOperations}
           />
         </FilterMenu>
         <Button onClick={() => update({})}>Refresh</Button>

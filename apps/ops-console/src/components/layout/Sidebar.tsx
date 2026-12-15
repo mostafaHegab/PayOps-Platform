@@ -10,7 +10,7 @@ const links: { label: string; to: string; icon: IconName }[] = [
 ];
 
 const ledgerLinks = [
-  { label: 'Merchants Accounts', to: '/ledger-accounts/merchants' },
+  { label: 'Merchants', to: '/ledger-accounts/merchants' },
   { label: 'Transactions', to: '/ledger-accounts/transactions' },
   { label: 'Dead Letter', to: '/ledger-accounts/dead-letter' },
 ];
