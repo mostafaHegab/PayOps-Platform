@@ -84,7 +84,7 @@ pnpm lint [project...]
 pnpm typecheck [project...]   # tsc --noEmit: sources, tests and migrations
 pnpm test [project...]        # unit tests (__tests__/*.spec.ts)
 pnpm openapi [project...]     # build, then write services/<service>/openapi.json
-pnpm nx affected -t lint typecheck test # only projects changed vs dev
+pnpm nx affected -t lint typecheck test # only projects changed vs main
 ```
 
 A Husky pre-push hook lints, type-checks and tests the projects affected by the commits being
