@@ -1,5 +1,5 @@
-# CI: lint, type-check and unit-test the projects a pull request affects, and check that their
-# committed OpenAPI specs are current.
+# CI: lint, type-check and unit-test the projects a pull request or a push to main affects, and
+# check that their committed OpenAPI specs are current.
 #
 # lint, typecheck and test are the same checks as the pre-push hook (scripts/pre-push.mjs), on
 # a clean machine, so nothing depends on a developer's local state or hook. Only affected projects run (Nx's
@@ -16,6 +16,10 @@ on:
   # not the branch it comes from (README "Contributing workflow").
   pull_request:
     branches: [main]
+  # Direct pushes to main (an admin can bypass the ruleset), and the commit a merged pull
+  # request creates. This runs after the fact: it reports a problem, it can't block the push.
+  push:
+    branches: [main]
 
 # Read-only token: these jobs only read the code. Anything that needs more (comments,
 # packages) asks for it per job.
@@ -23,9 +27,11 @@ permissions:
   contents: read
 
 # One run per pull request: a new push cancels the run for the previous commit, whose
-# result nobody needs any more.
+# result nobody needs any more. On main every push gets its own group (its commit), so nothing
+# is cancelled: each run checks only its own push's changes, so a cancelled one would leave
+# changes that no run checked.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number }}
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 env:
@@ -46,10 +52,10 @@ jobs:
       matrix:
         task: [lint, typecheck, test, openapi]
     steps:
-      # GitHub checks out a merge of the pull request into its target branch. Full history
-      # (fetch-depth: 0, default 1), so the target branch's commit is there for Nx to diff
-      # against.
-      - name: Check out the pull request
+      # For a pull request, GitHub checks out a merge of it into its target branch; for a push,
+      # the pushed commit. Full history (fetch-depth: 0, default 1), so the commit Nx diffs
+      # against is there.
+      - name: Check out the code
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
@@ -77,7 +83,8 @@ jobs:
         if: matrix.task == 'lint'
         run: pnpm exec eslint scripts eslint.config.mjs
 
-      # Nx diffs the target branch's commit (base) against the checked-out merge (HEAD), maps
+      # Nx diffs the base against the checked-out commit (HEAD). The base is the target branch's
+      # commit for a pull request, and what main was before the push for a push. Nx maps
       # the changed files to projects, and adds every project that depends on one of them.
       # It builds @payops/common first where needed (dependsOn ^build), because the
       # services import its dist/. With nothing affected (docs, Helm, this file) it runs
@@ -86,13 +93,13 @@ jobs:
       # sees CI=true and never writes snapshots.
       - name: Run ${{ matrix.task }} on affected projects
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           TASK: ${{ matrix.task }}
         run: pnpm nx affected -t "$TASK" --base="$BASE_SHA" --head=HEAD --output-style=static
 
       # The openapi task just rewrote services/<service>/openapi.json from the code. If that
-      # changed a committed spec (or created one git doesn't track yet), the pull request
-      # changed the API without re-exporting it: fail and show the difference. --porcelain
+      # changed a committed spec (or created one git doesn't track yet), the change
+      # touched the API without re-exporting it: fail and show the difference. --porcelain
       # lists modified and untracked files alike; plain `git diff` would miss untracked ones.
       - name: Check the committed OpenAPI specs are up to date
         if: matrix.task == 'openapi'
