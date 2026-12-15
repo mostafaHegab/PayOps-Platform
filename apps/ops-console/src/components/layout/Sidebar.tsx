@@ -5,8 +5,8 @@ import styles from './Sidebar.module.css';
 // Paths are relative to the router's basename, /dashboard (App.tsx).
 const links: { label: string; to: string; icon: IconName }[] = [
   { label: 'Home', to: '/', icon: 'home' },
-  { label: 'Webhook events', to: '/webhook-events', icon: 'inbox' },
-  { label: 'Ledger accounts', to: '/ledger-accounts', icon: 'ledger' },
+  { label: 'Webhook Events', to: '/webhook-events', icon: 'inbox' },
+  { label: 'Ledger Accounts', to: '/ledger-accounts', icon: 'ledger' },
 ];
 
 interface SidebarProps {

@@ -23,7 +23,7 @@ export function LedgerAccountsPage() {
   return (
     <>
       <PageHeader
-        title="Ledger accounts"
+        title="Ledger Accounts"
         description="Merchant balances and the transactions behind them."
       >
         <DateRangePicker value={range} onChange={update} />

@@ -13,13 +13,13 @@ const sections: Section[] = [
   {
     to: '/webhook-events',
     icon: 'inbox',
-    title: 'Webhook events',
+    title: 'Webhook Events',
     description: 'Find the events payment providers sent, see their details and replay them.',
   },
   {
     to: '/ledger-accounts',
     icon: 'ledger',
-    title: 'Ledger accounts',
+    title: 'Ledger Accounts',
     description: 'Merchant balances and the double-entry postings behind them.',
   },
 ];

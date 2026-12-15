@@ -30,7 +30,7 @@ export function WebhookEventsPage() {
 
   return (
     <>
-      <PageHeader title="Webhook events" description="What payment providers sent us.">
+      <PageHeader title="Webhook Events" description="What payment providers sent us.">
         <DateRangePicker value={range} onChange={update} />
         <FilterMenu count={Object.values(menuFilters).filter(Boolean).length} onApply={update}>
           <TextField label="Provider" name="provider" value={params.get('provider')} />
