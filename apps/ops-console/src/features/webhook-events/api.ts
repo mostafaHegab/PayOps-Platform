@@ -1,4 +1,5 @@
 import { api } from '../../lib/api';
+import { getTimeZone } from '../../lib/dateRange';
 
 export interface WebhookEvent {
   id: string;
@@ -75,4 +76,14 @@ export async function getWebhookEvent(id: string): Promise<WebhookEventDetail> {
 /** Publishes a stored event again. */
 export async function replayWebhookEvent(id: string): Promise<void> {
   await api.post(`/webhook-events/${encodeURIComponent(id)}/replay`);
+}
+
+/** Counts the events matching the filters per day; a day without any is left out. */
+export async function getDailyWebhookEvents(
+  filters: WebhookEventFilters,
+): Promise<{ day: string; count: number }[]> {
+  const response = await api.get<{ day: string; count: number }[]>('/webhook-events/stats/daily', {
+    params: { ...filters, timeZone: getTimeZone() },
+  });
+  return response.data;
 }

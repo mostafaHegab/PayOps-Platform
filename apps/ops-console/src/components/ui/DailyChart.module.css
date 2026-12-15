@@ -1,0 +1,112 @@
+/* Room on the left for the axis numbers and below for the dates. */
+.chart {
+  position: relative;
+  height: 180px;
+  margin: 12px 0 28px 40px;
+  font-size: 12px;
+}
+
+.gridline {
+  position: absolute;
+  right: 0;
+  left: 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.tick {
+  position: absolute;
+  right: 100%;
+  margin-right: 8px;
+  transform: translateY(-50%);
+  font-variant-numeric: tabular-nums;
+}
+
+.columns {
+  position: absolute;
+  inset: 0;
+  display: flex;
+}
+
+.column {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  align-items: flex-end;
+  justify-content: center;
+  min-width: 0;
+  padding: 0 1px; /* 2px between two bars */
+}
+
+.column:hover {
+  background: var(--color-accent-soft);
+}
+
+.bar {
+  width: 100%;
+  max-width: 24px;
+  border-radius: 4px 4px 0 0;
+  background: var(--color-info);
+}
+
+.day {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.tooltip {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  z-index: 1;
+  padding: 8px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-small);
+  background: var(--color-surface);
+  box-shadow: var(--shadow);
+  white-space: nowrap;
+  pointer-events: none; /* it must not take the hover from the bars */
+}
+
+.tooltip strong {
+  display: block;
+  color: var(--color-heading);
+  font-size: 14px;
+}
+
+.details {
+  font-size: 13px;
+}
+
+.details summary {
+  width: fit-content;
+  cursor: pointer;
+}
+
+.tableScroll {
+  max-height: 220px;
+  margin-top: 8px;
+  overflow-y: auto;
+}
+
+.details table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.details th,
+.details td {
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--color-border);
+  text-align: left;
+}
+
+.details th::first-letter {
+  text-transform: uppercase;
+}
+
+.details :is(th, td):last-child {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}

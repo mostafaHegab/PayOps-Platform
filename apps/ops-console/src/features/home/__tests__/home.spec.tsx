@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, expect, it, vi } from 'vitest';
@@ -15,9 +15,13 @@ const getDeadLetterStats = vi.mocked(deadLettersApi.getDeadLetterStats);
 const getLedgerAccountStats = vi.mocked(ledgerApi.getLedgerAccountStats);
 const getLedgerTransactionStats = vi.mocked(ledgerApi.getLedgerTransactionStats);
 const getWebhookEventStats = vi.mocked(webhookApi.getWebhookEventStats);
+const getDailyWebhookEvents = vi.mocked(webhookApi.getDailyWebhookEvents);
+const getDailyLedgerTransactions = vi.mocked(ledgerApi.getDailyLedgerTransactions);
 
 beforeEach(() => {
   vi.resetAllMocks();
+  getDailyWebhookEvents.mockResolvedValue([{ day: '2026-12-02', count: 17 }]);
+  getDailyLedgerTransactions.mockResolvedValue([{ day: '2026-12-03', count: 1234 }]);
   getWebhookEventStats.mockResolvedValue({
     total: 1250,
     succeeded: 900,
@@ -83,9 +87,12 @@ it("still shows one service's numbers when the other is down", async () => {
   getLedgerTransactionStats.mockRejectedValue(new Error('down'));
   getLedgerAccountStats.mockRejectedValue(new Error('down'));
   getDeadLetterStats.mockRejectedValue(new Error('down'));
+  getDailyLedgerTransactions.mockRejectedValue(new Error('down'));
   open();
   await screen.findByText('1,250');
   expect(await screen.findAllByText(/Could not load the statistics/)).toHaveLength(3);
+  await screen.findByText(/Could not load the chart/);
+  screen.getByRole('table', { name: 'Webhook events per day' });
   expect(cardOf('Success rate')).toContain('90%');
   expect(cardOf('Refund rate')).toBe('Refund rate–Could not load');
 });
@@ -97,4 +104,32 @@ it('shows a dash, not 0%, when there is nothing to compare', async () => {
   await screen.findByText('No finished events');
   expect(cardOf('Success rate')).toBe('Success rate–No finished events');
   expect(cardOf('Refund rate')).toBe('Refund rate–No payments');
+});
+
+it('charts every day of the range, also the ones without events', async () => {
+  open('?range=custom&from=2026-12-01&to=2026-12-03');
+  const table = await screen.findByRole('table', { name: 'Webhook events per day' });
+  const rows = within(table).getAllByRole('row').slice(1);
+  expect(rows.map((row) => row.textContent)).toEqual([
+    'Tuesday, December 1, 20260',
+    'Wednesday, December 2, 202617',
+    'Thursday, December 3, 20260',
+  ]);
+  expect(getDailyWebhookEvents).toHaveBeenCalledExactlyOnceWith({
+    receivedFrom: new Date(2026, 11, 1).toISOString(),
+    receivedTo: new Date(2026, 11, 4).toISOString(),
+  });
+});
+
+it('has no chart for a single day', async () => {
+  open('?range=today');
+  await screen.findByText('1,250');
+  expect(screen.queryByText('Per Day')).toBeNull();
+  expect(getDailyWebhookEvents).not.toHaveBeenCalled();
+});
+
+it('says when there is nothing to chart', async () => {
+  getDailyWebhookEvents.mockResolvedValue([]);
+  open();
+  await screen.findByText('No events on these dates.');
 });

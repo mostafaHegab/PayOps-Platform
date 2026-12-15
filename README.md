@@ -75,6 +75,8 @@ the URL (`?range=7d&status=failed`). IDs match exactly, and days are in the brow
   now.
 - The success rate is succeeded events out of finished ones (succeeded or failed). The refund and
   chargeback rates count transactions per payment taken (a purchase or a capture), not money.
+- Two charts count webhook events and ledger transactions per day, in the browser's time zone. They
+  show at most the latest 90 days, and are left out for a range of one day.
 - Each block loads separately, so one service being down doesn't hide the other's numbers.
 
 `/dashboard/webhook-events` lists the stored webhook events, newest first:
@@ -643,9 +645,9 @@ local cluster.
 | --------------------------------- | ---------------------------------------------------------------------------------------- |
 | `GET /webhook-events`             | `200 {"items":[...],"nextCursor":"..."}`, newest first, without `metadata`               |
 | `GET /webhook-events/stats`       | `200 {"total","succeeded","failed","pending"}`: events matching the list's filters       |
+| `GET /webhook-events/stats/daily` | `[{"day","count"}]`, for the same filters plus `timeZone` (an IANA name, required)       |
 | `GET /webhook-events/:id`         | `200` one event with `metadata`; `404` unknown id; `400` id not a UUID                   |
 | `POST /webhook-events`            | Creates an event the provider never delivered: `201 {"id","published"}`; `409` if stored |
-| `GET /webhook-events/stats/daily` | `[{"day","count"}]`, for the same filters plus `timeZone` (an IANA name, required)       |
 | `POST /webhook-events/:id/replay` | Publishes a stored event again: `202 {"messageId"}`; `404`; `422` if it moves no money   |
 
 - **Filters** (optional, combined with AND): `provider`, `merchantId`, `transactionId`,

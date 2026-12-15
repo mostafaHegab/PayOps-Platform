@@ -77,3 +77,8 @@ function startOfDay(date: Date, addDays = 0): string | undefined {
   // setting the day, not adding 24 hours: a day with a clock change is 23 or 25 hours long.
   return new Date(date.getFullYear(), date.getMonth(), date.getDate() + addDays).toISOString();
 }
+
+/** The browser's time zone, e.g. Africa/Cairo: the one the ranges above are in. */
+export function getTimeZone(): string {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone;
+}

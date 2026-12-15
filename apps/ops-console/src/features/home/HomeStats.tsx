@@ -2,11 +2,13 @@ import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { Icon } from '../../components/ui/Icon';
 import { StatCards } from '../../components/ui/StatCards';
+import { MAX_CHART_DAYS, toChartDays } from '../../lib/chartDays';
 import { datePresets, toTimes, type DateRange } from '../../lib/dateRange';
 import { DeadLettersStats } from '../dead-letters/DeadLettersStats';
 import { LedgerTransactionsStats } from '../ledger-accounts/LedgerTransactionsStats';
 import { MerchantsStats } from '../ledger-accounts/MerchantsStats';
 import { WebhookEventsStats } from '../webhook-events/WebhookEventsStats';
+import { DailyCharts } from './DailyCharts';
 import styles from './HomePage.module.css';
 import { LedgerRates, PaymentSuccessRate } from './rates';
 
@@ -21,11 +23,12 @@ const noFilters = {};
  */
 export function HomeStats({ initialRange }: { initialRange: DateRange }) {
   // Kept in state, for the same reason as noFilters.
-  const [{ webhookFilters, ledgerFilters }] = useState(() => {
+  const [{ webhookFilters, ledgerFilters, chartDays }] = useState(() => {
     const { from, to } = toTimes(initialRange);
     return {
       webhookFilters: { receivedFrom: from, receivedTo: to },
       ledgerFilters: { createdFrom: from, createdTo: to },
+      chartDays: toChartDays(initialRange),
     };
   });
 
@@ -44,6 +47,13 @@ export function HomeStats({ initialRange }: { initialRange: DateRange }) {
           <LedgerRates filters={ledgerFilters} />
         </StatCards>
       </Section>
+
+      {/* One day would be a single bar: the cards below already show that number. */}
+      {chartDays.days.length > 1 && (
+        <Section title="Per Day" note={chartDays.cut ? `Latest ${MAX_CHART_DAYS} days` : dates}>
+          <DailyCharts chartDays={chartDays} />
+        </Section>
+      )}
 
       <Section title="Webhook Events" note={dates} to={`/webhook-events${search}`}>
         <WebhookEventsStats filters={webhookFilters} />

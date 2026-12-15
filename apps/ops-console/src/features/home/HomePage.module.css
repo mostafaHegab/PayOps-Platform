@@ -50,3 +50,26 @@
 .link:hover {
   text-decoration: underline;
 }
+
+.charts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+@media (max-width: 900px) {
+  .charts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* As high as a chart, so the page doesn't jump when it arrives. */
+.chartMessage,
+.chartError {
+  min-height: 240px;
+  font-size: 14px;
+}
+
+.chartError {
+  color: var(--color-danger);
+}

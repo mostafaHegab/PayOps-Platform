@@ -1,4 +1,5 @@
 import { api } from '../../lib/api';
+import { getTimeZone } from '../../lib/dateRange';
 
 export type AccountType = 'provider_clearing' | 'merchant_payable';
 
@@ -159,6 +160,19 @@ export async function getLedgerTransactionStats(
 export async function getLedgerTransaction(id: string): Promise<LedgerTransactionDetail> {
   const response = await api.get<LedgerTransactionDetail>(
     `/ledger/transactions/${encodeURIComponent(id)}`,
+  );
+  return response.data;
+}
+
+/** Counts the transactions matching the filters per day; a day without any is left out. */
+export async function getDailyLedgerTransactions(
+  filters: LedgerFilters,
+): Promise<{ day: string; count: number }[]> {
+  const response = await api.get<{ day: string; count: number }[]>(
+    '/ledger/transactions/stats/daily',
+    {
+      params: { ...filters, timeZone: getTimeZone() },
+    },
   );
   return response.data;
 }
