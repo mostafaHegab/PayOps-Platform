@@ -11,6 +11,7 @@
       name="description"
       content="Operations console for the PayOps payments platform: webhooks, ledger and dead letters."
     />
+    <script src="/theme.js"></script>
     <link rel="stylesheet" href="/landing/landing.css" />
     <script type="module" src="/landing/landing.js"></script>
   </head>
@@ -45,27 +46,84 @@
             </ul>
           </nav>
           <a class="cta" href="/dashboard">Open dashboard</a>
+          <button id="theme-toggle" class="theme-toggle" type="button" hidden>
+            <svg
+              class="icon-sun"
+              width="22"
+              height="22"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path
+                d="M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM12 3v1M12 20v1M3 12h1M20 12h1M5.6 5.6l.7.7M17.7 17.7l.7.7M5.6 18.4l.7-.7M17.7 6.3l.7-.7"
+              /></svg
+            ><svg
+              class="icon-moon"
+              width="22"
+              height="22"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z" />
+            </svg>
+          </button>
         </div>
       </div>
     </header>
 
     <main>
       <section id="overview" class="hero" aria-labelledby="overview-title">
-        <div class="container">
-          <p class="eyebrow">Payments operations</p>
-          <h1 id="overview-title" class="title">
-            Every payment event, from provider webhook to ledger posting.
-          </h1>
-          <p class="lead">
-            The Ops Console is where operations staff follow money through PayOps: the webhooks
-            payment providers send, the double-entry ledger they produce, and the failures that need
-            a person. Look up an event, see its postings, and fix what went wrong, safely.
-          </p>
-          <ul class="facts" aria-label="At a glance">
-            <li><strong>Signed</strong> provider webhooks</li>
-            <li><strong>Double-entry</strong> ledger</li>
-            <li><strong>Idempotent</strong> replays</li>
-          </ul>
+        <div class="container hero-inner">
+          <div>
+            <p class="eyebrow">Payments operations</p>
+            <h1 id="overview-title" class="title">
+              Every payment event, from provider webhook to ledger posting.
+            </h1>
+            <p class="lead">
+              The Ops Console is where operations staff follow money through PayOps: the webhooks
+              payment providers send, the double-entry ledger they produce, and the failures that
+              need a person. Look up an event, see its postings, and fix what went wrong, safely.
+            </p>
+            <ul class="facts" aria-label="At a glance">
+              <li><strong>Signed</strong> provider webhooks</li>
+              <li><strong>Double-entry</strong> ledger</li>
+              <li><strong>Idempotent</strong> replays</li>
+            </ul>
+          </div>
+          <figure class="preview">
+            <figcaption>
+              <span class="preview-title">Webhook events</span><span>Example data</span>
+            </figcaption>
+            <ul>
+              <li>
+                <span><span class="badge blue">purchase</span></span
+                ><span class="badge teal">succeeded</span
+                ><span class="preview-amount">$246.80</span>
+              </li>
+              <li>
+                <span><span class="badge violet">authorize</span></span
+                ><span class="badge teal">succeeded</span><span class="preview-amount">$90.00</span>
+              </li>
+              <li>
+                <span><span class="badge amber">refund</span></span
+                ><span class="badge amber">pending</span><span class="preview-amount">$34.50</span>
+              </li>
+              <li>
+                <span><span class="badge blue">purchase</span></span
+                ><span class="badge red">failed</span><span class="preview-amount">$172.76</span>
+              </li>
+            </ul>
+          </figure>
         </div>
       </section>
 
@@ -73,12 +131,12 @@
         <div class="container">
           <h2 id="capabilities-title" class="section-title">What you can do</h2>
           <p class="section-lead">
-            One place for the work that keeps payments correct. Screens for each arrive in the
-            coming releases.
+            One place for the work that keeps payments correct. Parts marked Planned have no screen
+            yet.
           </p>
           <ul class="cards">
             <li class="card">
-              <span class="card-icon">
+              <span class="card-icon teal">
                 <svg
                   width="1em"
                   height="1em"
@@ -96,12 +154,12 @@
               </span>
               <h3 class="card-title">Webhook events</h3>
               <p>
-                Every payment-provider webhook the platform received: its signature check, whether
-                it was a duplicate, and where it is in processing.
+                Every payment event the platform stored: its amount, status, merchant and metadata.
+                Filter the list to find the one you need.
               </p>
             </li>
             <li class="card">
-              <span class="card-icon">
+              <span class="card-icon blue">
                 <svg
                   width="1em"
                   height="1em"
@@ -124,7 +182,7 @@
               </p>
             </li>
             <li class="card">
-              <span class="card-icon">
+              <span class="card-icon violet">
                 <svg
                   width="1em"
                   height="1em"
@@ -140,14 +198,14 @@
                   <path d="M5 4h11l3 3v13H5zM9 9h6M9 13h6M9 17h4" />
                 </svg>
               </span>
-              <h3 class="card-title">Ledger and balances</h3>
+              <h3 class="card-title">Ledger and balances <span class="planned">Planned</span></h3>
               <p>
                 Double-entry ledger transactions and merchant balances derived from their postings,
                 never edited by hand.
               </p>
             </li>
             <li class="card">
-              <span class="card-icon">
+              <span class="card-icon red">
                 <svg
                   width="1em"
                   height="1em"
@@ -163,14 +221,14 @@
                   <path d="M12 4l9 16H3l9-16zM12 10v4M12 17.5v.5" />
                 </svg>
               </span>
-              <h3 class="card-title">Dead letters</h3>
+              <h3 class="card-title">Dead letters <span class="planned">Planned</span></h3>
               <p>
                 Messages that failed after every retry, with the reason. Fix the cause, then requeue
                 them.
               </p>
             </li>
             <li class="card">
-              <span class="card-icon">
+              <span class="card-icon amber">
                 <svg
                   width="1em"
                   height="1em"

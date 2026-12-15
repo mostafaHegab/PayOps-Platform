@@ -60,7 +60,9 @@ copy the connection block from `.env.example`.
 
 The ops console is two pages: a static landing page at `/` (`index.html` and `landing/`, plain
 HTML, CSS and JS) and the React app at `/dashboard` (`dashboard/index.html` and `src/`), which has
-three pages (React Router). `/dashboard` and `/dashboard/ledger-accounts` are placeholders;
+three pages (React Router). Both have a light/dark switch; the choice is saved in the browser and
+shared between them (`public/theme.js`). `/dashboard` links to
+the other two; `/dashboard/ledger-accounts` is a placeholder;
 `/dashboard/webhook-events` lists the stored webhook events, newest first:
 
 - The filters match IDs exactly. Dates are days in the browser's time zone.

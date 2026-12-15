@@ -1,25 +1,36 @@
 /* Styles for the static landing page (index.html). Separate from the React app, which has its
    own styles in src/. */
 
+/* The same colours as the dashboard (src/index.css): light-dark(a, b) is a in light mode and b
+   in dark mode, as set by color-scheme. */
 :root {
-  --color-bg: #f7f8fa;
-  --color-surface: #ffffff;
-  --color-surface-muted: #eef1f5;
-  --color-border: #dde2ea;
-  --color-text: #4a5568;
-  --color-heading: #111827;
-  --color-accent: #0f766e;
-  --color-accent-strong: #115e59;
-  --color-accent-soft: rgba(15, 118, 110, 0.1);
-  --color-warning-soft: rgba(180, 83, 9, 0.12);
-  --color-warning: #b45309;
+  --color-bg: light-dark(#edf4f5, #08171c);
+  --color-surface: light-dark(#ffffff, #0f252c);
+  --color-surface-muted: light-dark(#e3eeef, #16333b);
+  --color-border: light-dark(#cddddf, #22444d);
+  --color-text: light-dark(#45606a, #a3bfc5);
+  --color-heading: light-dark(#0b2a33, #eefafa);
+  --color-accent: light-dark(#0b756c, #2dd4bf);
+  --color-accent-strong: light-dark(#095c55, #5eead4);
+  --color-accent-soft: light-dark(rgba(11, 117, 108, 0.12), rgba(45, 212, 191, 0.14));
+  --color-info: light-dark(#1b5cb8, #82b7ff);
+  --color-violet: light-dark(#6540b8, #bda9ff);
+  --color-warning: light-dark(#964506, #fbbf24);
+  --color-danger: light-dark(#b01c2b, #ff8a8a);
+
+  /* The hero is dark teal in both themes, like the dashboard's sidebar. */
+  --brand-bg-start: light-dark(#0c4a50, #0d3a41);
+  --brand-bg-end: light-dark(#0a2c37, #0a2029);
+  --brand-text: #bcd9da;
 
   --font-sans: system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --font-mono: ui-monospace, 'Cascadia Code', Consolas, monospace;
 
   --radius: 12px;
   --radius-small: 6px;
-  --shadow: 0 1px 2px rgba(17, 24, 39, 0.06), 0 4px 12px rgba(17, 24, 39, 0.06);
+  --shadow:
+    0 1px 2px light-dark(rgba(11, 42, 51, 0.07), rgba(0, 0, 0, 0.4)),
+    0 4px 12px light-dark(rgba(11, 42, 51, 0.07), rgba(0, 0, 0, 0.3));
   --content-width: 1120px;
   --header-height: 64px;
 
@@ -32,21 +43,13 @@
   -webkit-font-smoothing: antialiased;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --color-bg: #0b1017;
-    --color-surface: #121923;
-    --color-surface-muted: #1a2330;
-    --color-border: #263142;
-    --color-text: #a7b1c2;
-    --color-heading: #f3f5f8;
-    --color-accent: #2dd4bf;
-    --color-accent-strong: #5eead4;
-    --color-accent-soft: rgba(45, 212, 191, 0.12);
-    --color-warning-soft: rgba(251, 191, 36, 0.14);
-    --color-warning: #fbbf24;
-    --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 4px 12px rgba(0, 0, 0, 0.3);
-  }
+/* Set by the light/dark button (landing.js) or a saved choice (public/theme.js). */
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
 }
 
 *,
@@ -138,7 +141,7 @@ code {
   width: 34px;
   height: 34px;
   border-radius: 9px;
-  background: var(--color-accent);
+  background: linear-gradient(135deg, #14b8a6, #0b5f73);
   color: #fff;
   font-size: 20px;
 }
@@ -157,7 +160,7 @@ code {
 .actions {
   display: flex;
   align-items: center;
-  gap: 32px;
+  gap: 12px;
 }
 
 .cta {
@@ -179,7 +182,7 @@ code {
 .links {
   display: flex;
   gap: 24px;
-  margin: 0;
+  margin: 0 12px 0 0;
   padding: 0;
   list-style: none;
 }
@@ -195,6 +198,29 @@ code {
   color: var(--color-heading);
 }
 
+.theme-toggle {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-small);
+  background: transparent;
+  color: var(--color-heading);
+  cursor: pointer;
+}
+
+.theme-toggle:hover {
+  background: var(--color-surface-muted);
+}
+
+.theme-toggle[hidden],
+:root[data-theme='dark'] .icon-moon,
+:root:not([data-theme='dark']) .icon-sun {
+  display: none;
+}
+
 /* Narrow screens: the section links would wrap or squeeze the name; the page scrolls fine
    without them. */
 @media (max-width: 720px) {
@@ -208,6 +234,20 @@ code {
   .product {
     display: none;
   }
+
+  .site-header-inner {
+    gap: 8px;
+    padding: 0 16px;
+  }
+
+  .actions {
+    gap: 4px;
+  }
+
+  .cta {
+    padding: 8px 12px;
+    font-size: 14px;
+  }
 }
 
 .container {
@@ -219,15 +259,23 @@ code {
 /* ---- Overview (hero) -------------------------------------------------------------------- */
 
 .hero {
-  padding: 96px 0 80px;
+  padding: 88px 0;
   background:
-    radial-gradient(circle at 85% 0%, var(--color-accent-soft), transparent 45%), var(--color-bg);
-  border-bottom: 1px solid var(--color-border);
+    radial-gradient(circle at 88% 10%, rgba(45, 212, 191, 0.32), transparent 45%),
+    linear-gradient(120deg, var(--brand-bg-start), var(--brand-bg-end));
+  color: var(--brand-text);
+}
+
+.hero-inner {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 56px;
 }
 
 .eyebrow {
   margin-bottom: 16px;
-  color: var(--color-accent);
+  color: #5eead4;
   font-size: 14px;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -235,15 +283,14 @@ code {
 }
 
 .title {
-  max-width: 22ch;
-  font-size: clamp(2.2rem, 5vw, 3.5rem);
+  color: #fff;
+  font-size: clamp(2.2rem, 4.4vw, 3.2rem);
   letter-spacing: -0.03em;
 }
 
 .lead {
-  max-width: 62ch;
   margin-top: 24px;
-  font-size: 1.15rem;
+  font-size: 1.1rem;
 }
 
 .facts {
@@ -257,14 +304,98 @@ code {
 
 .facts li {
   padding: 6px 14px;
-  border: 1px solid var(--color-border);
+  border: 1px solid rgba(255, 255, 255, 0.2);
   border-radius: 999px;
-  background: var(--color-surface);
+  background: rgba(255, 255, 255, 0.07);
   font-size: 14px;
 }
 
 .facts strong {
+  color: #fff;
+}
+
+/* A small picture of the events list, with made-up data. */
+.preview {
+  margin: 0;
+  padding: 20px;
+  border: 1px solid var(--color-border);
+  border-radius: 16px;
+  background: var(--color-surface);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+  color: var(--color-text);
+  font-size: 14px;
+}
+
+.preview figcaption {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.preview-title,
+.preview-amount {
   color: var(--color-heading);
+  font-weight: 600;
+}
+
+.preview ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.preview li {
+  display: grid;
+  grid-template-columns: 1fr auto 84px;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.preview-amount {
+  text-align: right;
+}
+
+.badge {
+  padding: 2px 10px;
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 13%, var(--color-surface));
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* Colours for badges and card icons. */
+.teal {
+  color: var(--color-accent);
+}
+
+.blue {
+  color: var(--color-info);
+}
+
+.violet {
+  color: var(--color-violet);
+}
+
+.amber {
+  color: var(--color-warning);
+}
+
+.red {
+  color: var(--color-danger);
+}
+
+@media (max-width: 900px) {
+  .hero {
+    padding: 56px 0;
+  }
+
+  .hero-inner {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 40px;
+  }
 }
 
 /* ---- Sections --------------------------------------------------------------------------- */
@@ -315,8 +446,7 @@ code {
   height: 44px;
   margin-bottom: 16px;
   border-radius: 10px;
-  background: var(--color-accent-soft);
-  color: var(--color-accent);
+  background: color-mix(in srgb, currentColor 13%, transparent);
   font-size: 22px;
 }
 
@@ -331,7 +461,7 @@ code {
 .planned {
   padding: 1px 8px;
   border-radius: 999px;
-  background: var(--color-warning-soft);
+  background: color-mix(in srgb, currentColor 13%, transparent);
   color: var(--color-warning);
   font-size: 12px;
   font-weight: 600;
@@ -364,7 +494,8 @@ code {
   margin-bottom: 16px;
   border-radius: 50%;
   background: var(--color-accent);
-  color: #fff;
+  /* The surface colour, not white: white on dark mode's light teal would be hard to read. */
+  color: var(--color-surface);
   font-weight: 700;
 }
 
