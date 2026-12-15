@@ -1,12 +1,18 @@
 import { NavLink } from 'react-router';
 import { Icon, type IconName } from '../ui/Icon';
 import styles from './Sidebar.module.css';
+import { SidebarGroup } from './SidebarGroup';
 
 // Paths are relative to the router's basename, /dashboard (App.tsx).
 const links: { label: string; to: string; icon: IconName }[] = [
   { label: 'Home', to: '/', icon: 'home' },
   { label: 'Webhook Events', to: '/webhook-events', icon: 'inbox' },
-  { label: 'Ledger Accounts', to: '/ledger-accounts', icon: 'ledger' },
+];
+
+const ledgerLinks = [
+  { label: 'Merchants Accounts', to: '/ledger-accounts/merchants' },
+  { label: 'Transactions', to: '/ledger-accounts/transactions' },
+  { label: 'Dead Letter', to: '/ledger-accounts/dead-letter' },
 ];
 
 interface SidebarProps {
@@ -38,6 +44,15 @@ export function Sidebar({ id, open, onNavigate }: SidebarProps) {
             </NavLink>
           </li>
         ))}
+        <li>
+          <SidebarGroup
+            label="Ledger Accounts"
+            icon="ledger"
+            basePath="/ledger-accounts"
+            links={ledgerLinks}
+            onNavigate={onNavigate}
+          />
+        </li>
       </ul>
     </nav>
   );

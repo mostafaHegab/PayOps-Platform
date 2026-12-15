@@ -22,7 +22,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sidebar {
+  .sidebar,
+  .group,
+  .chevron {
     transition: none;
   }
 }
@@ -60,6 +62,67 @@
   background: rgba(45, 212, 191, 0.2);
   box-shadow: inset 3px 0 #2dd4bf;
   color: #fff;
+}
+
+/* ---- A group of links that opens and closes (SidebarGroup.tsx) ---- */
+
+.groupButton {
+  width: 100%;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  line-height: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.activeGroup {
+  color: #fff;
+}
+
+.chevron {
+  display: grid;
+  margin-left: auto;
+  transition: transform 200ms ease;
+}
+
+.groupButton[aria-expanded='true'] .chevron {
+  transform: rotate(180deg);
+}
+
+/* A height can't be animated to "auto", but a grid row can go from 1fr to 0fr. */
+.group {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition:
+    grid-template-rows 200ms ease,
+    visibility 200ms;
+}
+
+/* visibility: hidden takes the links out of the keyboard tab order, as in .closed. */
+.groupClosed {
+  grid-template-rows: 0fr;
+  visibility: hidden;
+}
+
+.subLinks {
+  display: grid;
+  gap: 2px;
+  min-height: 0; /* lets the row shrink below the list's height */
+  margin: 0 0 0 22px;
+  padding: 0 0 0 10px;
+  overflow: hidden;
+  border-left: 1px solid rgba(255, 255, 255, 0.15);
+  list-style: none;
+}
+
+.subLinks .link {
+  padding: 8px 12px;
+  font-size: 14px;
+}
+
+.subLinks .link:focus-visible {
+  outline-offset: -2px; /* inside the link: the list cuts off what sticks out */
 }
 
 /* Phones: the sidebar lies over the page instead of squeezing it. */

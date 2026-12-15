@@ -59,9 +59,9 @@ copy the connection block from `.env.example`.
 | Ops console   | `http://localhost:5173` (`pnpm dev ops-console`)  |
 
 The ops console is two pages: a static landing page at `/` (`index.html` and `landing/`, plain
-HTML, CSS and JS) and the React app at `/dashboard` (`dashboard/index.html` and `src/`), which has
-three pages (React Router). Both have a light/dark switch; the choice is saved in the browser and
-shared between them (`public/theme.js`). `/dashboard` links to the other two. Requests go
+HTML, CSS and JS) and the React app at `/dashboard` (`dashboard/index.html` and `src/`), which uses
+React Router for its pages. Both have a light/dark switch; the choice is saved in the browser and
+shared between them (`public/theme.js`). `/dashboard` links to the webhook events and the ledger. Requests go
 through one axios instance (`src/lib/api.ts`) with a 22 s timeout; there is no caching, no
 automatic retries and no authentication yet.
 
@@ -76,7 +76,9 @@ the URL (`?range=7d&status=failed`). IDs match exactly, and days are in the brow
 - A row opens the event's page (`/dashboard/webhook-events/:id`) with its metadata and a
   **Replay event** button.
 
-`/dashboard/ledger-accounts` shows the ledger, read-only:
+The sidebar's **Ledger Accounts** group has three pages, empty for now (planned):
+`/dashboard/ledger-accounts/merchants`, `/transactions` and `/dead-letter`. Until they are built,
+`/dashboard/ledger-accounts` (linked from the home page) shows the ledger, read-only:
 
 - It opens on the latest ledger transactions of every merchant. Filtering by a merchant ID also
   shows that merchant's current account balances, which the date and operation filters don't

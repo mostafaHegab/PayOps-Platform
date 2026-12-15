@@ -6,6 +6,7 @@ const paths = {
   ledger: 'M5 4h11l3 3v13H5zM9 9h6M9 13h6M9 17h4',
   card: 'M3 6h18v12H3zM3 10h18M7 15h3',
   code: 'M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14',
+  chevron: 'M6 9l6 6 6-6',
   arrow: 'M5 12h14M13 6l6 6-6 6',
 } as const;
 
