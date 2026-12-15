@@ -677,6 +677,22 @@ describe('ledger-worker (integration)', () => {
       expect(again.headers['x-requeued-from']).toBe(letter.id);
     });
 
+    it('deletes one dead letter for good', async () => {
+      const messageId = `${PROVIDER}:evt_delete_${randomUUID()}`;
+      await publishEvent({ provider: PROVIDER }, messageId, 'webhook.x.y');
+      const letter = await deadLetterFor(messageId);
+      const other = `${PROVIDER}:evt_keep_${randomUUID()}`;
+      await publishEvent({ provider: PROVIDER }, other, 'webhook.x.y');
+      await deadLetterFor(other);
+      const remove = () => fetch(`${baseUrl}/dead-letters/${letter.id}`, { method: 'DELETE' });
+
+      expect((await remove()).status).toBe(204);
+      expect(await deadLettersFor(messageId)).toEqual([]);
+      expect(await deadLettersFor(other)).toHaveLength(1);
+      expect((await remove()).status).toBe(404);
+      expect((await requeue(letter.id)).status).toBe(404);
+    });
+
     it('keeps the broker connection healthy after the failures above', () => {
       expect(app.get(RabbitmqService).isHealthy()).toBe(true);
     });

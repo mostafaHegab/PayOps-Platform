@@ -33,12 +33,16 @@ describe('/dead-letters (HTTP)', () => {
   const stats = mockOf<'stats'>();
   const findById = mockOf<'findById'>();
   const requeue = mockOf<'requeue'>();
+  const deleteOne = mockOf<'delete'>();
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
       controllers: [DeadLettersController],
       providers: [
-        { provide: DeadLettersService, useValue: { list, stats, findById, requeue } },
+        {
+          provide: DeadLettersService,
+          useValue: { list, stats, findById, requeue, delete: deleteOne },
+        },
         { provide: APP_PIPE, useValue: new ValidationPipe({ whitelist: true, transform: true }) },
       ],
     }).compile();
@@ -48,7 +52,7 @@ describe('/dead-letters (HTTP)', () => {
   });
 
   beforeEach(() => {
-    for (const mock of [list, stats, findById, requeue]) mock.mockReset();
+    for (const mock of [list, stats, findById, requeue, deleteOne]) mock.mockReset();
     list.mockResolvedValue({ items: [], nextCursor: null });
     requeue.mockResolvedValue({
       id: ID,
@@ -96,6 +100,16 @@ describe('/dead-letters (HTTP)', () => {
     expect((await fetch(`${baseUrl}/abc`)).status).toBe(400);
     findById.mockRejectedValue(new NotFoundException());
     expect((await fetch(`${baseUrl}/${ID}`)).status).toBe(404);
+  });
+
+  it('deletes with 204, and passes 404 through', async () => {
+    const remove = (id: string) => fetch(`${baseUrl}/${id}`, { method: 'DELETE' });
+    deleteOne.mockResolvedValue();
+    expect((await remove(ID)).status).toBe(204);
+    expect(deleteOne).toHaveBeenCalledWith(ID);
+    deleteOne.mockRejectedValue(new NotFoundException());
+    expect((await remove(ID)).status).toBe(404);
+    expect((await remove('abc')).status).toBe(400);
   });
 
   it('requeues with 202 and the correlation id', async () => {

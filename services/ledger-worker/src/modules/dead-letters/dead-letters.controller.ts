@@ -1,5 +1,6 @@
 import {
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
@@ -13,6 +14,7 @@ import type { Request } from 'express';
 import { DeadLettersService } from './dead-letters.service';
 import {
   ApiDeadLettersControllerDocs,
+  ApiDeleteDeadLetterDocs,
   ApiGetDeadLetterDocs,
   ApiGetDeadLetterStatsDocs,
   ApiListDeadLettersDocs,
@@ -28,7 +30,7 @@ import {
 } from './dto';
 
 // For operations staff, served on the ops host by the Ingress. NO AUTHENTICATION YET: anyone
-// who can reach the ops host can read message bodies and requeue them.
+// who can reach the ops host can read message bodies, requeue messages and delete them.
 @ApiDeadLettersControllerDocs()
 @Controller('dead-letters')
 export class DeadLettersController {
@@ -51,6 +53,13 @@ export class DeadLettersController {
   @ApiGetDeadLetterDocs()
   get(@Param('id', ParseUUIDPipe) id: string): Promise<FailedMessageDetailDto> {
     return this.deadLetters.findById(id);
+  }
+
+  @Delete(':id')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiDeleteDeadLetterDocs()
+  delete(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
+    return this.deadLetters.delete(id);
   }
 
   @Post(':id/requeue')

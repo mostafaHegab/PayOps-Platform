@@ -31,7 +31,7 @@ interface RequeuedRow {
 }
 
 /**
- * Dead letters for operations staff: list, inspect, and send back for another attempt.
+ * Dead letters for operations staff: list, inspect, send back for another attempt, delete.
  * DeadLettersConsumer fills the table.
  */
 @Injectable()
@@ -208,6 +208,33 @@ export class DeadLettersService {
       );
       return { id, status: FailedMessageStatus.Requeued, queue: row.source_queue };
     });
+  }
+
+  /**
+   * Deletes a dead letter for good, pending or requeued. The log line is all that remains.
+   *
+   * Safe next to a concurrent requeue: both need the row's lock. If the requeue is first, the
+   * message is already back in its queue and only the record goes; if the delete is first, the
+   * requeue finds no row and answers 404.
+   *
+   * @param id The dead letter's id.
+   * @throws NotFoundException when there is none with this id.
+   */
+  async delete(id: string): Promise<void> {
+    const result = await this.failedMessages
+      .createQueryBuilder()
+      .delete()
+      .where('id = :id', { id })
+      .returning('message_id, status')
+      .execute();
+    const [row] = result.raw as { message_id: string | null; status: FailedMessageStatus }[];
+    if (!row) {
+      throw new NotFoundException('Dead letter not found');
+    }
+    this.logger.warn(
+      { failed_message_id: id, message_id: row.message_id, status: row.status },
+      'dead letter deleted',
+    );
   }
 
   /**

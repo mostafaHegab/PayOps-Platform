@@ -745,6 +745,36 @@
         "tags": [
           "dead-letters"
         ]
+      },
+      "delete": {
+        "description": "For a message that will never be requeued, whatever its status. It cannot be undone; only a log line with the message id remains. No authentication yet.",
+        "operationId": "DeadLettersController_delete",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted."
+          },
+          "400": {
+            "description": "`id` is not a UUID."
+          },
+          "404": {
+            "description": "No dead letter with this id."
+          }
+        },
+        "summary": "Delete a dead letter for good",
+        "tags": [
+          "dead-letters"
+        ]
       }
     },
     "/dead-letters/{id}/requeue": {
