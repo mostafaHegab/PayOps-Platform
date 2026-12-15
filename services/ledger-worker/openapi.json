@@ -321,6 +321,124 @@
         ]
       }
     },
+    "/ledger/transactions/stats/daily": {
+      "get": {
+        "description": "Oldest day first, with the list's filters. A day without any is left out. Counted per request: give a date range on a large table. No authentication yet.",
+        "operationId": "LedgerController_dailyTransactions",
+        "parameters": [
+          {
+            "name": "merchantId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "mrc_1001",
+              "type": "string"
+            }
+          },
+          {
+            "name": "provider",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "mockpay",
+              "type": "string"
+            }
+          },
+          {
+            "name": "eventId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "evt_01JF3Z8Q2M7X",
+              "type": "string"
+            }
+          },
+          {
+            "name": "providerTransactionId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "txn_8842100391",
+              "type": "string"
+            }
+          },
+          {
+            "name": "operation",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "purchase",
+                "capture",
+                "refund",
+                "chargeback"
+              ]
+            }
+          },
+          {
+            "name": "currency",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/Currency"
+            }
+          },
+          {
+            "name": "createdFrom",
+            "required": false,
+            "in": "query",
+            "description": "Recorded at or after this time (inclusive).",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "name": "createdTo",
+            "required": false,
+            "in": "query",
+            "description": "Recorded before this time (exclusive).",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "name": "timeZone",
+            "required": true,
+            "in": "query",
+            "description": "IANA name; days start at its midnight.",
+            "schema": {
+              "example": "Africa/Cairo",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DailyLedgerTransactionsDto"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid filter, or missing or unknown time zone."
+          }
+        },
+        "summary": "Count ledger transactions per day",
+        "tags": [
+          "ledger"
+        ]
+      }
+    },
     "/ledger/transactions/{id}": {
       "get": {
         "description": "No authentication yet.",
@@ -1071,6 +1189,25 @@
         "required": [
           "transactions",
           "totals"
+        ]
+      },
+      "DailyLedgerTransactionsDto": {
+        "type": "object",
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-12-10"
+          },
+          "count": {
+            "type": "number",
+            "description": "Transactions recorded on that day, at least 1.",
+            "example": 42
+          }
+        },
+        "required": [
+          "day",
+          "count"
         ]
       },
       "LedgerAccountType": {

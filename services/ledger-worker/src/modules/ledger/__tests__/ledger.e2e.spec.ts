@@ -54,6 +54,7 @@ describe('/ledger (HTTP)', () => {
   const list = mockOf<'list'>();
   const findById = mockOf<'findById'>();
   const transactionStats = mockOf<'transactionStats'>();
+  const dailyTransactions = mockOf<'dailyTransactions'>();
   const listMerchants = mockOf<'listMerchants'>();
   const accountStats = mockOf<'accountStats'>();
   const merchantBalances = mockOf<'merchantBalances'>();
@@ -68,6 +69,7 @@ describe('/ledger (HTTP)', () => {
             list,
             findById,
             transactionStats,
+            dailyTransactions,
             listMerchants,
             accountStats,
             merchantBalances,
@@ -86,6 +88,7 @@ describe('/ledger (HTTP)', () => {
       list,
       findById,
       transactionStats,
+      dailyTransactions,
       listMerchants,
       accountStats,
       merchantBalances,
@@ -211,6 +214,27 @@ describe('/ledger (HTTP)', () => {
       expect((await fetch(`${baseUrl}/transactions/stats?operation=void`)).status).toBe(400);
       expect(transactionStats).not.toHaveBeenCalled();
     });
+  });
+
+  describe('GET /ledger/transactions/stats/daily', () => {
+    it('passes the filters and the time zone through', async () => {
+      const days = [{ day: '2026-12-10', count: 2 }];
+      dailyTransactions.mockResolvedValue(days);
+      const res = await fetch(
+        `${baseUrl}/transactions/stats/daily?timeZone=Africa/Cairo&currency=USD`,
+      );
+      expect(res.status).toBe(200);
+      await expect(res.json()).resolves.toEqual(days);
+      expect(dailyTransactions).toHaveBeenCalledWith({ timeZone: 'Africa/Cairo', currency: 'USD' });
+    });
+
+    it.each(['', '?timeZone=Mars/Base', '?timeZone=%2B02:00'])(
+      'rejects a missing or wrong time zone with 400: "%s"',
+      async (qs) => {
+        expect((await fetch(`${baseUrl}/transactions/stats/daily${qs}`)).status).toBe(400);
+        expect(dailyTransactions).not.toHaveBeenCalled();
+      },
+    );
   });
 
   describe('GET /ledger/accounts/stats', () => {

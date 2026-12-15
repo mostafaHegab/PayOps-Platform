@@ -1,4 +1,5 @@
 export * from './common.docs';
+export * from './get-daily-ledger-transactions.docs';
 export * from './get-ledger-account-stats.docs';
 export * from './get-ledger-transaction.docs';
 export * from './get-ledger-transaction-stats.docs';

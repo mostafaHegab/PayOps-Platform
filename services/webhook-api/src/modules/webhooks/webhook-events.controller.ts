@@ -14,6 +14,7 @@ import {
 import type { Request } from 'express';
 import {
   ApiCreateWebhookEventDocs,
+  ApiGetDailyWebhookEventsDocs,
   ApiGetWebhookEventDocs,
   ApiGetWebhookEventStatsDocs,
   ApiListWebhookEventsDocs,
@@ -23,6 +24,8 @@ import {
 import {
   CreateWebhookEventDto,
   CreateWebhookEventResponseDto,
+  DailyWebhookEventsDto,
+  DailyWebhookEventsQueryDto,
   ListWebhookEventsQueryDto,
   ListWebhookEventsResponseDto,
   ReplayWebhookEventResponseDto,
@@ -56,6 +59,12 @@ export class WebhookEventsController {
   @ApiGetWebhookEventStatsDocs()
   stats(@Query() filters: WebhookEventFiltersDto): Promise<WebhookEventStatsDto> {
     return this.webhookEvents.stats(filters);
+  }
+
+  @Get('stats/daily')
+  @ApiGetDailyWebhookEventsDocs()
+  daily(@Query() query: DailyWebhookEventsQueryDto): Promise<DailyWebhookEventsDto[]> {
+    return this.webhookEvents.daily(query);
   }
 
   // ParseUUIDPipe: 400 for a malformed id instead of a Postgres "invalid input syntax for

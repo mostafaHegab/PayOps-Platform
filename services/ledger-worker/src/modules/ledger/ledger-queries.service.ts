@@ -8,6 +8,8 @@ import {
 import type { Repository, SelectQueryBuilder } from 'typeorm';
 import {
   type AccountBalanceDto,
+  type DailyLedgerTransactionsDto,
+  type DailyLedgerTransactionsQueryDto,
   DEFAULT_PAGE_SIZE,
   type LedgerAccountFiltersDto,
   type LedgerAccountStatsDto,
@@ -138,6 +140,30 @@ export class LedgerQueriesService {
     }));
     // Every transaction is in exactly one group, so the counts add up to the total.
     return { transactions: totals.reduce((sum, t) => sum + t.transactions, 0), totals };
+  }
+
+  /**
+   * Counts the transactions matching the filters per day, oldest first. Like the statistics, it
+   * reads every matching row, so its cost grows with the range.
+   *
+   * @param query Validated filters and the time zone whose midnight starts a day.
+   * @returns One entry per day that has any.
+   */
+  async dailyTransactions(
+    query: DailyLedgerTransactionsQueryDto,
+  ): Promise<DailyLedgerTransactionsDto[]> {
+    const qb = this.transactions
+      .createQueryBuilder('t')
+      // AT TIME ZONE gives the local time there, so a day is cut at that zone's midnight, also
+      // when its clocks change. As text: a JS Date would move it back to another time zone.
+      .select(`to_char(t.createdAt AT TIME ZONE :timeZone, 'YYYY-MM-DD')`, 'day')
+      .addSelect('COUNT(*)', 'count')
+      .setParameter('timeZone', query.timeZone)
+      .groupBy('day')
+      .orderBy('day');
+    applyTransactionFilters(qb, query);
+    const rows = await qb.getRawMany<{ day: string; count: string }>();
+    return rows.map((row) => ({ day: row.day, count: Number(row.count) }));
   }
 
   /**

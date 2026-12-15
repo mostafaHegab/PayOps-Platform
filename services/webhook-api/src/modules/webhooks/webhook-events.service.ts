@@ -2,6 +2,8 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { InjectRepository, decodeCursor, encodeCursor } from '@payops/common';
 import type { Repository, SelectQueryBuilder } from 'typeorm';
 import {
+  type DailyWebhookEventsDto,
+  type DailyWebhookEventsQueryDto,
   DEFAULT_PAGE_SIZE,
   type ListWebhookEventsQueryDto,
   type ListWebhookEventsResponseDto,
@@ -125,6 +127,28 @@ export class WebhookEventsService {
     const failed = countOf(WebhookStatus.Failed);
     const pending = countOf(WebhookStatus.Pending);
     return { total: succeeded + failed + pending, succeeded, failed, pending };
+  }
+
+  /**
+   * Counts the events matching the filters per day, oldest first. Like the statistics, it
+   * reads every matching row, so its cost grows with the range.
+   *
+   * @param query Validated filters and the time zone whose midnight starts a day.
+   * @returns One entry per day that has any.
+   */
+  async daily(query: DailyWebhookEventsQueryDto): Promise<DailyWebhookEventsDto[]> {
+    const qb = this.webhookEvents
+      .createQueryBuilder('e')
+      // AT TIME ZONE gives the local time there, so a day is cut at that zone's midnight, also
+      // when its clocks change. As text: a JS Date would move it back to another time zone.
+      .select(`to_char(e.receivedAt AT TIME ZONE :timeZone, 'YYYY-MM-DD')`, 'day')
+      .addSelect('COUNT(*)', 'count')
+      .setParameter('timeZone', query.timeZone)
+      .groupBy('day')
+      .orderBy('day');
+    applyFilters(qb, query);
+    const rows = await qb.getRawMany<{ day: string; count: string }>();
+    return rows.map((row) => ({ day: row.day, count: Number(row.count) }));
   }
 
   /**

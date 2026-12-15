@@ -645,6 +645,7 @@ local cluster.
 | `GET /webhook-events/stats`       | `200 {"total","succeeded","failed","pending"}`: events matching the list's filters       |
 | `GET /webhook-events/:id`         | `200` one event with `metadata`; `404` unknown id; `400` id not a UUID                   |
 | `POST /webhook-events`            | Creates an event the provider never delivered: `201 {"id","published"}`; `409` if stored |
+| `GET /webhook-events/stats/daily` | `[{"day","count"}]`, for the same filters plus `timeZone` (an IANA name, required)       |
 | `POST /webhook-events/:id/replay` | Publishes a stored event again: `202 {"messageId"}`; `404`; `422` if it moves no money   |
 
 - **Filters** (optional, combined with AND): `provider`, `merchantId`, `transactionId`,
@@ -752,19 +753,20 @@ never lost, no tight loop.
 Served on the ops host under `/api` (`https://ops.payops.local/api/...`) with **no authentication
 yet**, like webhook-api's.
 
-| Endpoint                                     | Returns                                                                         |
-| -------------------------------------------- | ------------------------------------------------------------------------------- |
-| `GET /ledger/transactions`                   | Newest first, cursor-paginated (as `/webhook-events`)                           |
-| `GET /ledger/transactions/stats`             | Count, and count and amount per operation and currency, for the same filters    |
-| `GET /ledger/transactions/:id`               | One transaction with its postings (debits first) and their account types        |
-| `GET /ledger/merchants`                      | Merchants with their account balances, by merchant id, cursor-paginated         |
-| `GET /ledger/accounts/stats`                 | Accounts, merchants and net balance per type and currency, for the same filters |
-| `GET /ledger/merchants/:merchantId/balances` | Each account's balance: `SUM` of its postings, computed per request             |
-| `GET /dead-letters`                          | Dead letters, newest first, cursor-paginated, without body and headers          |
-| `GET /dead-letters/stats`                    | `{"total","pending","requeued"}`, for the same filters                          |
-| `GET /dead-letters/:id`                      | One dead letter with its body and headers                                       |
-| `DELETE /dead-letters/:id`                   | Deletes it for good, pending or requeued: `204`                                 |
-| `POST /dead-letters/:id/requeue`             | Sends it back to its queue: `202`; `409` already requeued; `422` body not JSON  |
+| Endpoint                                     | Returns                                                                            |
+| -------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `GET /ledger/transactions`                   | Newest first, cursor-paginated (as `/webhook-events`)                              |
+| `GET /ledger/transactions/stats`             | Count, and count and amount per operation and currency, for the same filters       |
+| `GET /ledger/transactions/stats/daily`       | `[{"day","count"}]`, for the same filters plus `timeZone` (an IANA name, required) |
+| `GET /ledger/transactions/:id`               | One transaction with its postings (debits first) and their account types           |
+| `GET /ledger/merchants`                      | Merchants with their account balances, by merchant id, cursor-paginated            |
+| `GET /ledger/accounts/stats`                 | Accounts, merchants and net balance per type and currency, for the same filters    |
+| `GET /ledger/merchants/:merchantId/balances` | Each account's balance: `SUM` of its postings, computed per request                |
+| `GET /dead-letters`                          | Dead letters, newest first, cursor-paginated, without body and headers             |
+| `GET /dead-letters/stats`                    | `{"total","pending","requeued"}`, for the same filters                             |
+| `GET /dead-letters/:id`                      | One dead letter with its body and headers                                          |
+| `DELETE /dead-letters/:id`                   | Deletes it for good, pending or requeued: `204`                                    |
+| `POST /dead-letters/:id/requeue`             | Sends it back to its queue: `202`; `409` already requeued; `422` body not JSON     |
 
 - **Transaction filters:** `merchantId`, `provider`, `eventId`, `providerTransactionId`,
   `operation`, `currency`, `createdFrom` (inclusive), `createdTo` (exclusive); `limit` 1 to 100.

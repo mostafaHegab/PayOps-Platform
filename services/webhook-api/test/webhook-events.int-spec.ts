@@ -204,6 +204,26 @@ describe('GET /webhook-events (integration)', () => {
     });
   });
 
+  it('counts events per day, in the given time zone', async () => {
+    const daily = async (timeZone: string, filters: Record<string, string> = {}) => {
+      const qs = new URLSearchParams({ provider: PROVIDER, timeZone, ...filters }).toString();
+      return (await fetch(`${baseUrl}/stats/daily?${qs}`)).json();
+    };
+    expect(await daily('UTC')).toEqual([{ day: '2026-12-10', count: 7 }]);
+    expect(await daily('UTC', { status: 'failed' })).toEqual([{ day: '2026-12-10', count: 1 }]);
+    // 10:00 UTC is midnight of the 11th there (UTC+14).
+    expect(await daily('Pacific/Kiritimati')).toEqual([{ day: '2026-12-11', count: 7 }]);
+    const midnight = await insert({ eventId: 'midnight', receivedAt: '2026-12-10 09:59:59+00' });
+    try {
+      expect(await daily('Pacific/Kiritimati')).toEqual([
+        { day: '2026-12-10', count: 1 },
+        { day: '2026-12-11', count: 7 },
+      ]);
+    } finally {
+      await repo.delete({ id: midnight });
+    }
+  });
+
   it('leaves metadata out of the list', async () => {
     const { body } = await list({ limit: '1' });
     expect(body.items[0]).not.toHaveProperty('metadata');

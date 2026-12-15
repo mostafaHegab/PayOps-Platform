@@ -439,6 +439,119 @@
         ]
       }
     },
+    "/webhook-events/stats/daily": {
+      "get": {
+        "description": "Oldest day first, with the list's filters. A day without any is left out. Counted per request: give a date range on a large table. No authentication yet.",
+        "operationId": "WebhookEventsController_daily",
+        "parameters": [
+          {
+            "name": "provider",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "mockpay",
+              "type": "string"
+            }
+          },
+          {
+            "name": "merchantId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "mrc_1001",
+              "type": "string"
+            }
+          },
+          {
+            "name": "transactionId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "txn_8842100391",
+              "type": "string"
+            }
+          },
+          {
+            "name": "operation",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/WebhookOperation"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/WebhookStatus"
+            }
+          },
+          {
+            "name": "source",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/WebhookEventSource"
+            }
+          },
+          {
+            "name": "receivedFrom",
+            "required": false,
+            "in": "query",
+            "description": "Received at or after this time (inclusive).",
+            "schema": {
+              "format": "date-time",
+              "example": "2026-12-01T00:00:00Z",
+              "type": "string"
+            }
+          },
+          {
+            "name": "receivedTo",
+            "required": false,
+            "in": "query",
+            "description": "Received before this time (exclusive).",
+            "schema": {
+              "format": "date-time",
+              "example": "2026-12-02T00:00:00Z",
+              "type": "string"
+            }
+          },
+          {
+            "name": "timeZone",
+            "required": true,
+            "in": "query",
+            "description": "IANA name; days start at its midnight.",
+            "schema": {
+              "example": "Africa/Cairo",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DailyWebhookEventsDto"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid filter, or missing or unknown time zone."
+          }
+        },
+        "summary": "Count stored webhook events per day",
+        "tags": [
+          "webhook-events"
+        ]
+      }
+    },
     "/webhook-events/{id}": {
       "get": {
         "description": "For operations staff (ops host); no authentication yet.",
@@ -895,6 +1008,25 @@
           "succeeded",
           "failed",
           "pending"
+        ]
+      },
+      "DailyWebhookEventsDto": {
+        "type": "object",
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-12-10"
+          },
+          "count": {
+            "type": "number",
+            "description": "Events received on that day, at least 1.",
+            "example": 42
+          }
+        },
+        "required": [
+          "day",
+          "count"
         ]
       },
       "WebhookEventDetailDto": {

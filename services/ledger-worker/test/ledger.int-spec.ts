@@ -346,6 +346,18 @@ describe('ledger-worker (integration)', () => {
           refunds,
         ],
       });
+      // Per day: all of them today. UTC+14 and UTC-11 are never on the same day.
+      const daily = async (timeZone: string) =>
+        (
+          await getJson<{ day: string; count: number }[]>(
+            `/ledger/transactions/stats/daily?merchantId=${merchantId}&timeZone=${timeZone}`,
+          )
+        ).body;
+      const [east, west] = [await daily('Pacific/Kiritimati'), await daily('Pacific/Pago_Pago')];
+      expect(east.map((d) => d.count)).toEqual([4]);
+      expect(west.map((d) => d.count)).toEqual([4]);
+      expect(east[0]?.day).not.toBe(west[0]?.day);
+
       expect(await stats('&operation=refund')).toEqual({ transactions: 1, totals: [refunds] });
       expect(await stats('&createdTo=2020-01-01T00:00:00Z')).toEqual({
         transactions: 0,

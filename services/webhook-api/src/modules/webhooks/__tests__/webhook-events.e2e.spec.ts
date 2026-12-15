@@ -91,6 +91,10 @@ describe('/webhook-events (HTTP)', () => {
     ReturnType<WebhookEventsService['stats']>,
     Parameters<WebhookEventsService['stats']>
   >();
+  const daily = jest.fn<
+    ReturnType<WebhookEventsService['daily']>,
+    Parameters<WebhookEventsService['daily']>
+  >();
   const findById: FindMock = jest.fn<
     ReturnType<WebhookEventsService['findById']>,
     Parameters<WebhookEventsService['findById']>
@@ -112,7 +116,7 @@ describe('/webhook-events (HTTP)', () => {
     const moduleRef = await Test.createTestingModule({
       controllers: [WebhookEventsController],
       providers: [
-        { provide: WebhookEventsService, useValue: { list, stats, findById } },
+        { provide: WebhookEventsService, useValue: { list, stats, daily, findById } },
         { provide: WebhooksService, useValue: { store, replay, findIdByEventId } },
         { provide: APP_PIPE, useValue: new ValidationPipe({ whitelist: true, transform: true }) },
       ],
@@ -123,7 +127,8 @@ describe('/webhook-events (HTTP)', () => {
   });
 
   beforeEach(() => {
-    for (const mock of [list, stats, findById, store, replay, findIdByEventId]) mock.mockReset();
+    for (const mock of [list, stats, daily, findById, store, replay, findIdByEventId])
+      mock.mockReset();
     store.mockResolvedValue({ isDuplicate: false, id: ID, published: true });
     replay.mockResolvedValue({ messageId: 'mockpay:evt_1' });
     const page: ListWebhookEventsResponseDto = { items: [], nextCursor: null };
@@ -156,6 +161,25 @@ describe('/webhook-events (HTTP)', () => {
       expect((await fetch(`${baseUrl}/stats?status=nope`)).status).toBe(400);
       expect(stats).not.toHaveBeenCalled();
     });
+  });
+
+  describe('stats/daily', () => {
+    it('passes the filters and the time zone through', async () => {
+      const days = [{ day: '2026-12-10', count: 2 }];
+      daily.mockResolvedValue(days);
+      const res = await fetch(`${baseUrl}/stats/daily?timeZone=Africa/Cairo&status=failed`);
+      expect(res.status).toBe(200);
+      await expect(res.json()).resolves.toEqual(days);
+      expect(daily).toHaveBeenCalledWith({ timeZone: 'Africa/Cairo', status: 'failed' });
+    });
+
+    it.each(['', '?timeZone=Mars/Base', '?timeZone=%2B02:00'])(
+      'rejects a missing or wrong time zone with 400: "%s"',
+      async (qs) => {
+        expect((await fetch(`${baseUrl}/stats/daily${qs}`)).status).toBe(400);
+        expect(daily).not.toHaveBeenCalled();
+      },
+    );
   });
 
   describe('list', () => {
