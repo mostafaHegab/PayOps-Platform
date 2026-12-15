@@ -15,7 +15,7 @@ It is a learning project, built in phases over a 32-week roadmap. All data is sy
 | ---------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------- |
 | Webhook API (NestJS)         | `services/webhook-api/`   | Signed ingestion, deduplicated storage, RabbitMQ publishing; ops endpoints (list, create, replay) |
 | Ledger worker (NestJS)       | `services/ledger-worker/` | Double-entry postings, retry queue, DLQ; ops endpoints (transactions, balances, dead letters)     |
-| Ops console (React)          | `apps/ops-console/`       | Static landing page (`/`), React app layout (`/dashboard`), nginx; screens planned (Phase 2)      |
+| Ops console (React)          | `apps/ops-console/`       | Static landing page (`/`), React app shell (`/dashboard`), nginx; screens planned (Phase 2)       |
 | AI Copilot (Python, FastAPI) | `services/ai-copilot/`    | Planned (Phase 3)                                                                                 |
 | Wallet service (NestJS)      | `services/wallet/`        | Planned (Phase 4)                                                                                 |
 
@@ -60,7 +60,8 @@ copy the connection block from `.env.example`.
 
 The ops console is two pages: a static landing page at `/` (`index.html` and `landing/`, plain
 HTML, CSS and JS) and the React app at `/dashboard` (`dashboard/index.html` and `src/`), which has
-only its layout so far (header, sidebar, empty home page; the sidebar links are placeholders).
+its layout and routing (React Router) so far. Its three pages, `/dashboard`,
+`/dashboard/webhook-events` and `/dashboard/ledger-accounts`, are placeholders.
 The landing page's **Open dashboard** button links to it.
 
 `pnpm dev ops-console` forwards `/api/webhook-events`, `/api/ledger` and `/api/dead-letters` to the
