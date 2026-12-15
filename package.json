@@ -1,0 +1,45 @@
+{
+  "name": "payops-platform",
+  "private": true,
+  "packageManager": "pnpm@12.26.0",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "prepare": "husky",
+    "start": "node scripts/nx-run.mjs start",
+    "dev": "node scripts/nx-run.mjs dev",
+    "build": "node scripts/nx-run.mjs build",
+    "lint": "eslint scripts eslint.config.mjs && node scripts/nx-run.mjs lint",
+    "typecheck": "node scripts/nx-run.mjs typecheck",
+    "test": "node scripts/nx-run.mjs test",
+    "test:integration": "node scripts/nx-run.mjs test:integration",
+    "openapi": "node scripts/nx-run.mjs openapi",
+    "compose": "docker compose",
+    "compose:infra": "docker compose --profile infra up -d --wait",
+    "compose:up": "docker compose --profile infra --profile app up -d --build --wait",
+    "compose:dev": "docker compose -f compose.yaml -f compose.dev.yaml --profile infra --profile app up --build --watch",
+    "compose:ps": "docker compose --profile \"*\" ps",
+    "compose:logs": "docker compose --profile \"*\" logs -f --tail 100",
+    "compose:down": "docker compose --profile \"*\" down",
+    "compose:reset": "docker compose --profile \"*\" down -v",
+    "migration:run": "node scripts/migrate.mjs run",
+    "migration:revert": "node scripts/migrate.mjs revert",
+    "migration:show": "node scripts/migrate.mjs show",
+    "migration:generate": "node scripts/migrate.mjs generate",
+    "k8s:deploy": "node scripts/k8s-deploy.mjs",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.1.9",
+    "globals": "^17.15.0",
+    "husky": "^9.1.7",
+    "nx": "^24.1.1",
+    "prettier": "^3.10.2",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.74.0"
+  }
+}

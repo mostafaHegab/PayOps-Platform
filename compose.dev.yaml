@@ -1,0 +1,116 @@
+# Local development: the apps run in watch mode (`nest start --watch`, the Dockerfiles'
+# `dev` target). Layered on compose.yaml, which still defines the infrastructure,
+# healthchecks and connection settings; this file only overrides what differs.
+#
+#   pnpm compose:dev    # = docker compose -f compose.yaml -f compose.dev.yaml
+#                       #   --profile infra --profile app up --build --watch
+#   pnpm compose:down
+#
+# Compose watch (`develop.watch`) copies changed files into the running container instead of
+# bind-mounting the source. Inside the container they are ordinary file writes, so Nest's
+# watcher sees them reliably, unlike host bind mounts on Docker Desktop (Windows/macOS).
+#   sync:    src/ edits are copied in; `nest start --watch` recompiles and restarts the app.
+#   rebuild: changes the running app can't pick up (packages/common, dependencies, build
+#            config) rebuild the image and recreate the container.
+# Paths listed in .dockerignore (tests, dist, node_modules) are never synced.
+
+x-dev-healthcheck: &dev-healthcheck
+  # Startup is slower than the runtime image: Nx builds packages/common, then Nest compiles
+  # the service. Failures during start_period don't count against retries.
+  start_period: 120s
+
+services:
+  webhook-api:
+    build:
+      target: dev
+    image: payops/webhook-api:dev
+    environment:
+      NODE_ENV: development
+    healthcheck: *dev-healthcheck
+    develop:
+      watch:
+        - action: sync
+          path: services/webhook-api/src
+          target: /repo/services/webhook-api/src
+        - action: rebuild
+          path: packages/common/src
+        - action: rebuild
+          path: packages/common/package.json
+        - action: rebuild
+          path: services/webhook-api/package.json
+        - action: rebuild
+          path: services/webhook-api/tsconfig.json
+        - action: rebuild
+          path: services/webhook-api/tsconfig.build.json
+        - action: rebuild
+          path: services/webhook-api/nest-cli.json
+        - action: rebuild
+          path: pnpm-lock.yaml
+
+  ledger-worker:
+    build:
+      target: dev
+    image: payops/ledger-worker:dev
+    environment:
+      NODE_ENV: development
+    healthcheck: *dev-healthcheck
+    develop:
+      watch:
+        - action: sync
+          path: services/ledger-worker/src
+          target: /repo/services/ledger-worker/src
+        - action: rebuild
+          path: packages/common/src
+        - action: rebuild
+          path: packages/common/package.json
+        - action: rebuild
+          path: services/ledger-worker/package.json
+        - action: rebuild
+          path: services/ledger-worker/tsconfig.json
+        - action: rebuild
+          path: services/ledger-worker/tsconfig.build.json
+        - action: rebuild
+          path: services/ledger-worker/nest-cli.json
+        - action: rebuild
+          path: pnpm-lock.yaml
+
+  ops-console:
+    build:
+      target: dev
+    image: payops/ops-console:dev
+    environment:
+      NODE_ENV: development
+    # The dev image is Node (no wget); Vite serves the landing page at /, so that is enough.
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:8080/',{signal:AbortSignal.timeout(2000)}).then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+      start_period: 60s
+    develop:
+      watch:
+        # Vite sees the copied files and hot-reloads the page in the browser.
+        - action: sync
+          path: apps/ops-console/src
+          target: /repo/apps/ops-console/src
+        - action: sync
+          path: apps/ops-console/public
+          target: /repo/apps/ops-console/public
+        - action: sync
+          path: apps/ops-console/index.html
+          target: /repo/apps/ops-console/index.html
+        - action: sync
+          path: apps/ops-console/landing
+          target: /repo/apps/ops-console/landing
+        - action: sync
+          path: apps/ops-console/dashboard
+          target: /repo/apps/ops-console/dashboard
+        - action: rebuild
+          path: apps/ops-console/package.json
+        - action: rebuild
+          path: apps/ops-console/vite.config.ts
+        - action: rebuild
+          path: apps/ops-console/tsconfig.app.json
+        - action: rebuild
+          path: pnpm-lock.yaml

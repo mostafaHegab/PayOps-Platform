@@ -1,0 +1,6 @@
+# local: Postgres, RabbitMQ and Redis run in the cluster (charts/payops-infra). Its presence
+# makes `pnpm k8s:deploy --env local` install that chart before the apps; the other
+# environments have no such file and use managed services.
+#
+# The chart defaults fit minikube; nothing to override yet.
+{}

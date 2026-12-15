@@ -1,0 +1,13 @@
+# In-cluster PostgreSQL, RabbitMQ and Redis, for environments without managed services
+# (local: minikube). Real environments use managed services instead (Cloud SQL, Memorystore,
+# a managed or operator-run RabbitMQ) and don't install this chart: scripts/k8s-deploy.mjs
+# installs it only when infra/k8s/environments/<env>/payops-infra.yaml exists.
+#
+# A release of its own (payops-infra), separate from the apps (payops): it changes rarely, and
+# its StatefulSets hold the data, so an app deploy or rollback never touches them.
+apiVersion: v2
+name: payops-infra
+description: In-cluster PostgreSQL, RabbitMQ and Redis for environments without managed services
+type: application
+# The chart's own version; bump it when the templates change.
+version: 0.1.0

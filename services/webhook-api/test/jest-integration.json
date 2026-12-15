@@ -1,0 +1,6 @@
+{
+  "rootDir": ".",
+  "testRegex": ".*\\.int-spec\\.ts$",
+  "transform": { "^.+\\.ts$": "ts-jest" },
+  "testEnvironment": "node"
+}

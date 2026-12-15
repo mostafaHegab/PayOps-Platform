@@ -1,0 +1,20 @@
+# staging: production-shaped, for testing a release with provider sandboxes before it goes
+# further (GKE, planned). Only what differs from the production defaults
+# (charts/payops/values.yaml).
+#
+# Not set here, so required on every deploy:
+#   global.image.registry, global.image.tag      from CI, per build
+#   config.POSTGRES_HOST, REDIS_HOST, RABBITMQ_HOST   once the managed services exist (planned)
+
+global:
+  appEnv: staging
+
+services:
+  webhook-api:
+    autoscaling: { minReplicas: 2, maxReplicas: 3 }
+  ledger-worker:
+    autoscaling: { minReplicas: 2, maxReplicas: 3 }
+
+ingress:
+  webhooks:
+    host: webhooks.staging.payops.example

@@ -1,0 +1,217 @@
+# PostgreSQL: one instance, one database + role per service (infra/postgres/initdb).
+# StatefulSet + headless Service + client Service, and the init script as a ConfigMap.
+#
+# Why a StatefulSet, not a Deployment or a bare Pod:
+# - Self-healing: a deleted or evicted pod is re-created (a bare Pod is not).
+# - Stable identity: the pod is always postgres-0, and always gets its own PVC back
+#   (data-postgres-0, from volumeClaimTemplates below).
+# - One at a time: on an update the old pod is fully gone before the new one starts, so two
+#   Postgres servers never open the same data directory (a Deployment's surge would).
+#
+# The init script runs only when the data directory is empty; to re-run it, delete the
+# pod's PVC (data-postgres-0) after deleting the StatefulSet.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-initdb
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: postgres
+    app.kubernetes.io/part-of: payops
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+    helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version }}
+data:
+  01-service-databases.sh: |
+    {{- required "postgres.initdbScript is required: --set-file postgres.initdbScript=infra/postgres/initdb/01-service-databases.sh" .Values.postgres.initdbScript | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: postgres
+    app.kubernetes.io/part-of: payops
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+    helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version }}
+spec:
+  # Exactly one. Not a high-availability setting: a second replica would be a second,
+  # empty, independent database behind the same Service. Replication needs an operator
+  # (e.g. CloudNativePG) or a managed database (Cloud SQL on GCP).
+  replicas: 1
+  # The headless Service that gives each pod its own DNS name
+  # (postgres-0.postgres-headless.<namespace>.svc.cluster.local). Must exist; can't be changed.
+  serviceName: postgres-headless
+  # Only the name label, here and in the Services: a selector can't be changed after
+  # creation, so it must not include the release or chart-version labels the objects carry.
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: postgres
+  # The default, spelled out: pods are created one by one in order, and an update deletes
+  # the pod before creating its replacement.
+  podManagementPolicy: OrderedReady
+  updateStrategy:
+    type: RollingUpdate
+  # Keep the PVC when the StatefulSet is deleted or scaled down (the default, spelled out):
+  # deleting the StatefulSet (or `helm uninstall`) must never delete the database.
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: postgres
+        app.kubernetes.io/part-of: payops
+        app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/managed-by: {{ .Release.Service }}
+        helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version }}
+      # No checksum annotation for the init script: a changed ConfigMap doesn't restart the
+      # pod, and the script only runs on an empty volume anyway.
+    spec:
+      # Postgres doesn't call the Kubernetes API: don't give it an API token.
+      automountServiceAccountToken: false
+      # Without this, Kubernetes injects variables for every Service in the namespace, e.g.
+      # POSTGRES_PORT=tcp://10.x.x.x:5432 for the Service "postgres", which clashes with the
+      # image's own POSTGRES_* settings.
+      enableServiceLinks: false
+      # Time for the fast shutdown below (checkpoint + exit) before SIGKILL.
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        # The image normally starts as root and drops to postgres (uid 70 in the Alpine
+        # image). Starting directly as uid 70 works when the data directory is writable by it.
+        runAsNonRoot: true
+        runAsUser: 70
+        runAsGroup: 70
+        # Volumes that support it are made group-owned by 70 so the postgres user can write.
+        fsGroup: 70
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: postgres
+          image: {{ .Values.postgres.image }}
+          ports:
+            - name: postgres
+              containerPort: 5432
+          env:
+            # Admin account: for you and tooling, not for the services.
+            - name: POSTGRES_USER
+              value: payops
+            - name: POSTGRES_DB
+              value: payops
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ .Values.secretName }}, key: postgres-admin-password }
+            # Read by the init script to create each service's role.
+            - name: WEBHOOK_API_DB_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ .Values.secretName }}, key: webhook-api-db-password }
+            - name: LEDGER_WORKER_DB_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ .Values.secretName }}, key: ledger-worker-db-password }
+          volumeMounts:
+            # Postgres 18 keeps data in a versioned subfolder (18/docker); mount the parent.
+            - name: data
+              mountPath: /var/lib/postgresql
+            - name: initdb
+              mountPath: /docker-entrypoint-initdb.d
+              readOnly: true
+          lifecycle:
+            # Kubernetes stops containers with SIGTERM, which Postgres treats as a "smart"
+            # shutdown: it waits for every client to disconnect. The apps' connection pools
+            # never do, so the pod would hang until SIGKILL and the next start would need
+            # crash recovery. (The image asks for SIGINT, but Kubernetes ignores an image's
+            # stop signal.) A fast shutdown first instead: roll back open transactions,
+            # disconnect clients, checkpoint, exit. PGDATA is set by the image.
+            preStop:
+              exec:
+                command: [sh, -c, 'pg_ctl stop -D "$PGDATA" -m fast -w -t 50']
+          # startupProbe holds off the other probes until the first successful check, so a
+          # slow first start (initdb + init scripts) isn't killed by liveness. -h 127.0.0.1
+          # forces TCP: during init the temporary server listens on the Unix socket only, so
+          # a TCP check passes only once init has finished (same reasoning as compose.yaml).
+          startupProbe:
+            exec:
+              command: [pg_isready, -h, 127.0.0.1, -U, payops, -d, payops]
+            periodSeconds: 2
+            failureThreshold: 60 # up to 2 minutes
+          readinessProbe:
+            exec:
+              command: [pg_isready, -h, 127.0.0.1, -U, payops, -d, payops]
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            exec:
+              command: [pg_isready, -h, 127.0.0.1, -U, payops, -d, payops]
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.postgres.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+      volumes:
+        - name: initdb
+          configMap:
+            name: postgres-initdb
+  # One PVC per pod, named <template>-<statefulset>-<ordinal>: data-postgres-0. Created on
+  # first start and reused by every later postgres-0. volumeClaimTemplates can't be changed
+  # after creation, so its labels stay exactly the two from before the chart existed: adding
+  # one (e.g. the chart version) would make every upgrade of the StatefulSet fail.
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels:
+          app.kubernetes.io/name: postgres
+          app.kubernetes.io/part-of: payops
+      spec:
+        accessModes: [ReadWriteOnce] # mounted read-write by one node at a time
+        resources:
+          requests:
+            storage: {{ .Values.postgres.storage }}
+        # No storageClassName: the cluster default (minikube: "standard", a host path).
+---
+# Headless (clusterIP: None): no virtual IP; DNS returns the pod IPs and gives each pod a
+# stable name. Required by the StatefulSet (serviceName above). Clients use "postgres", a
+# stable virtual IP that forwards to the pod only while it is ready.
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres-headless
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: postgres
+    app.kubernetes.io/part-of: payops
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+    helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version }}
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: postgres
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: postgres
+    app.kubernetes.io/part-of: payops
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+    helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version }}
+spec:
+  selector:
+    app.kubernetes.io/name: postgres
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres

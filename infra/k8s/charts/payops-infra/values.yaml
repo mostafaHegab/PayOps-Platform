@@ -1,0 +1,30 @@
+# Defaults for payops-infra. Environment overrides: infra/k8s/environments/<env>/payops-infra.yaml.
+
+# Not created by this chart (kept out of git): passwords and the RabbitMQ user (README).
+secretName: payops-secrets
+
+postgres:
+  image: postgres:18-alpine
+  # Size of data-postgres-0. Set once: volumeClaimTemplates can't be changed after the
+  # StatefulSet exists (delete it first; the PVC is kept, see the template).
+  storage: 2Gi
+  # infra/postgres/initdb/01-service-databases.sh, passed by the deploy script with
+  # --set-file postgres.initdbScript=<path>: a chart can only read files inside its own
+  # folder, and this keeps one copy of the script for Compose and Kubernetes.
+  initdbScript: ''
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 512Mi }
+
+rabbitmq:
+  image: rabbitmq:4-management-alpine
+  storage: 1Gi # set once, as for Postgres
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 1Gi }
+
+redis:
+  image: redis:8-alpine
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { memory: 256Mi }

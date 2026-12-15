@@ -1,0 +1,72 @@
+{{- /*
+One HorizontalPodAutoscaler per service, on CPU and memory. Needs metrics-server once per
+cluster (minikube: `minikube addons enable metrics-server`; GKE has it built in).
+
+With several metrics, the HPA computes a pod count for each and uses the highest: any one of
+them can scale up, and it scales down only when all of them allow it.
+
+Utilization is measured against the container's *request*, not its limit (70% of 100m CPU =
+70m per pod). desired = ceil(current replicas x current usage / target). Room is left above
+the target so traffic can grow while new pods start. Memory is a weaker signal than CPU for
+Node.js: V8 keeps its heap after a peak, so memory often doesn't fall when traffic does,
+which can hold pods up after a burst; and memory that keeps growing is usually a leak, which
+more pods don't fix. The memory target must sit above the idle usage (`kubectl top pods`);
+if idle pods are already near it, raise the request rather than the target.
+*/}}
+{{- range $name, $svc := .Values.services }}
+{{- $scaling := $svc.autoscaling }}
+{{- if gt (int $scaling.minReplicas) (int $scaling.maxReplicas) }}
+{{- fail (printf "services.%s.autoscaling: minReplicas (%v) is above maxReplicas (%v)" $name $scaling.minReplicas $scaling.maxReplicas) }}
+{{- end }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ $name }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: {{ $name }}
+    app.kubernetes.io/part-of: payops
+    app.kubernetes.io/instance: {{ $.Release.Name }}
+    app.kubernetes.io/managed-by: {{ $.Release.Service }}
+    helm.sh/chart: {{ $.Chart.Name }}-{{ $.Chart.Version }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ $name }}
+  minReplicas: {{ $scaling.minReplicas }}
+  maxReplicas: {{ $scaling.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ $scaling.targetCPUUtilization }}
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          # Above CPU's target: memory can't be reclaimed by throttling, and the limit (OOM
+          # kill) is still far away.
+          type: Utilization
+          averageUtilization: {{ $scaling.targetMemoryUtilization }}
+  behavior:
+    # Scale up fast: add up to 2 pods every 30 s while above target.
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      policies:
+        - type: Pods
+          value: 2
+          periodSeconds: 30
+    # Scale down slowly: act on the highest recommendation of the last 5 minutes, then remove
+    # at most 1 pod per minute, so a short dip in traffic doesn't remove pods that are needed
+    # again a moment later (flapping).
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+        - type: Pods
+          value: 1
+          periodSeconds: 60
+{{- end }}

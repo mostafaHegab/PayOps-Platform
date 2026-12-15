@@ -1,0 +1,119 @@
+{{- /*
+A migration Job per service with migrations.enabled: `pnpm migration:run <service>`, the
+same command as on a laptop, from the service's `migrate` image (Dockerfile target
+`migrate`), with the same tag as the app image of this release.
+
+A Helm hook (pre-install, pre-upgrade): Helm creates it before any of the release's other
+objects change, waits until it succeeds, and only then applies the Deployments. If it fails
+(3 attempts, 10 minutes at most), the upgrade fails before any Deployment changes, so the
+running version keeps serving. Migrations must be backward compatible (expand, then
+contract): old pods keep serving on the new schema until the rollout replaces them.
+
+Hook resources aren't part of the release: `helm uninstall` leaves them, and they are not
+rolled back. before-hook-creation deletes the previous run's Job when the next deploy starts
+(a Job's pod template can't be changed, so it can't be updated in place); until then it is
+kept for its logs (kubectl logs job/<service>-migrate), at most a day (TTL below).
+
+Because it runs before the release's other objects exist, it gets its settings inline,
+like the Deployment, not from a ConfigMap of the release. The Secret (global.secretName) is
+created outside the chart, so it already exists.
+
+The env, security and label blocks repeat deployment.yaml's (which also checks
+global.appEnv and the image values): keep them in step.
+*/}}
+{{- range $name, $svc := .Values.services }}
+{{- if $svc.migrations.enabled }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}-migrate
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: {{ $name }}-migrate
+    app.kubernetes.io/part-of: payops
+    app.kubernetes.io/instance: {{ $.Release.Name }}
+    app.kubernetes.io/managed-by: {{ $.Release.Service }}
+    helm.sh/chart: {{ $.Chart.Name }}-{{ $.Chart.Version }}
+    app.kubernetes.io/component: migrations
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    # Run one at a time in this order (lower first; equal weights sort by name). The
+    # services have separate databases, so the order doesn't matter yet.
+    helm.sh/hook-weight: '0'
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  # One pod at a time (the default, spelled out): the TypeORM CLI takes no lock, so two
+  # runners must never overlap. A retry starts only after the failed pod has ended. For the
+  # same reason, never run two deploys of one environment at once.
+  parallelism: 1
+  completions: 1
+  # Retry twice (3 attempts) for transient errors such as Postgres restarting; a broken
+  # migration fails all three the same way and the deploy stops.
+  backoffLimit: 2
+  # Give up after 10 minutes, including retries (a long CREATE INDEX CONCURRENTLY fits).
+  # The deploy script's --timeout is longer, so the Job, not Helm, gives up first.
+  activeDeadlineSeconds: 600
+  # Deleted automatically a day after it finishes.
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        # <service>-migrate, not <service>: the service's Service selects pods by name, and a
+        # running Job pod without a readiness probe counts as ready, so the Service would
+        # send requests to it (connection refused).
+        app.kubernetes.io/name: {{ $name }}-migrate
+        app.kubernetes.io/part-of: payops
+        app.kubernetes.io/instance: {{ $.Release.Name }}
+        app.kubernetes.io/managed-by: {{ $.Release.Service }}
+        helm.sh/chart: {{ $.Chart.Name }}-{{ $.Chart.Version }}
+        app.kubernetes.io/component: migrations
+    spec:
+      # A failed attempt leaves its pod (and logs) behind; the Job starts a new pod.
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false # see deployment.yaml
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000 # the image's `node` user
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: migrate
+          image: {{ $.Values.global.image.registry }}/{{ $name }}-migrate:{{ $.Values.global.image.tag }}
+          imagePullPolicy: {{ $.Values.global.image.pullPolicy }}
+          # The app's settings: data-source.ts reads POSTGRES_* from the environment (the
+          # image has no .env); the other settings are unused but harmless.
+          env:
+            - name: APP_ENV
+              value: {{ $.Values.global.appEnv | quote }}
+            - name: PORT
+              value: {{ $svc.port | quote }}
+            {{- range $key, $value := merge (dict) ($svc.config | default dict) $.Values.config }}
+            - name: {{ $key }}
+              value: {{ $value | toString | quote }}
+            {{- end }}
+            # Of the Secret, only the database password (least privilege: the Job doesn't
+            # need the signing secret or the RabbitMQ credentials).
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.global.secretName }}
+                  key: {{ required (printf "services.%s.secretEnv.POSTGRES_PASSWORD is required for migrations" $name) $svc.secretEnv.POSTGRES_PASSWORD }}
+          resources:
+            {{- toYaml $svc.migrations.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        # Scratch space for tools that write temp files; the root filesystem is read-only.
+        - name: tmp
+          emptyDir: {}
+{{- end }}
+{{- end }}

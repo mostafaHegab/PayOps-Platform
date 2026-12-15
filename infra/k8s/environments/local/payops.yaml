@@ -1,0 +1,52 @@
+# local: minikube on a laptop, standing in for a real cluster. Only what differs from the
+# production defaults (charts/payops/values.yaml); every line here is a minikube-only
+# difference, never something production needs.
+
+global:
+  appEnv: local
+  image:
+    # Built on the laptop and copied in with `minikube image load` (README): payops/<service>:local
+    # and payops/<service>-migrate:local.
+    registry: payops
+    tag: local
+    # Never pull: the images exist only inside minikube. A missing one shows
+    # ErrImageNeverPull instead of trying Docker Hub.
+    pullPolicy: Never
+  # minikube has one node and no zones.
+  spreadOverZones: false
+
+config:
+  LOG_LEVEL: debug
+  # The payops-infra release in the same namespace (environments/local/payops-infra.yaml).
+  # Service discovery is DNS: <service>.<namespace>.svc.cluster.local resolves to the
+  # Service's stable virtual IP. The trailing dot makes the name absolute: pods use
+  # `ndots:5`, so a name with fewer than 5 dots would first be tried with each search domain
+  # appended (several failed lookups per connection). Assumes the namespace `payops`.
+  POSTGRES_HOST: postgres.payops.svc.cluster.local.
+  REDIS_HOST: redis.payops.svc.cluster.local.
+  RABBITMQ_HOST: rabbitmq.payops.svc.cluster.local.
+
+# On for the local cluster only: no authentication yet (see values.yaml). Also turns on the
+# ops Ingress below.
+opsConsole:
+  enabled: true
+
+ingress:
+  # The minikube `ingress` addon (ingress-nginx).
+  className: nginx
+  annotations:
+    # ingress-nginx only. Wait longer than the apps' own limits (HANDLER_TIMEOUT_MS 5 s,
+    # HTTP_REQUEST_TIMEOUT_MS 15 s), so the app's timeout answers first and the client gets
+    # its response, not a 504 from the proxy. (GKE's load balancer defaults to 30 s, which
+    # already does.) With TLS set, ingress-nginx redirects http to https (308).
+    nginx.ingress.kubernetes.io/proxy-connect-timeout: '5'
+    nginx.ingress.kubernetes.io/proxy-read-timeout: '20'
+    nginx.ingress.kubernetes.io/proxy-send-timeout: '20'
+  gkeManagedCertificates: false
+  # Self-signed certificates created with kubectl (README).
+  webhooks:
+    host: webhooks.payops.local
+    tlsSecretName: webhook-api-tls
+  ops:
+    host: ops.payops.local
+    tlsSecretName: ops-tls
