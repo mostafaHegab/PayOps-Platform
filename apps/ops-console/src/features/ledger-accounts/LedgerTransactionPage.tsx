@@ -29,7 +29,7 @@ export function LedgerTransactionPage() {
     <>
       <Link
         className={cardStyles.back}
-        to={state?.from?.path ?? '/ledger-accounts'}
+        to={state?.from?.path ?? '/ledger-accounts/transactions'}
         state={state?.from?.state}
       >
         ← Back

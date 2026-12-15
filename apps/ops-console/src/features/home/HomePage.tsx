@@ -17,7 +17,7 @@ const sections: Section[] = [
     description: 'Find the events payment providers sent, see their details and replay them.',
   },
   {
-    to: '/ledger-accounts',
+    to: '/ledger-accounts/merchants',
     icon: 'ledger',
     title: 'Ledger Accounts',
     description: 'Merchant balances and the double-entry postings behind them.',

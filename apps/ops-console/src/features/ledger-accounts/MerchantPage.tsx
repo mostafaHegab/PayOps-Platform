@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import { Link, useLocation, useParams } from 'react-router';
 import { DateRangePicker } from '../../components/filters/DateRangePicker';
 import { SelectField } from '../../components/filters/fields';
@@ -8,7 +9,8 @@ import { PageHeader } from '../../components/ui/PageHeader';
 import { readDateRange, toTimes } from '../../lib/dateRange';
 import { useUrlFilters } from '../../lib/useUrlFilters';
 import { ledgerCurrencies, ledgerOperations } from './accounts';
-import { LedgerResults } from './LedgerResults';
+import { LedgerTransactionsResults } from './LedgerTransactionsResults';
+import { MerchantBalances } from './MerchantBalances';
 
 /**
  * The page of one merchant, at /dashboard/ledger-accounts/merchants/:merchantId: its current
@@ -52,15 +54,20 @@ export function MerchantPage() {
         <Button onClick={() => update({})}>Refresh</Button>
       </PageHeader>
 
-      <LedgerResults
-        key={key}
-        initialFilters={{
-          ...menuFilters,
-          merchantId,
-          createdFrom: times.from,
-          createdTo: times.to,
-        }}
-      />
+      {/* A new key, after a filter or Refresh, makes both load again. */}
+      <Fragment key={key}>
+        <MerchantBalances merchantId={merchantId} />
+        <h2>Transactions</h2>
+        <LedgerTransactionsResults
+          initialFilters={{
+            ...menuFilters,
+            merchantId,
+            createdFrom: times.from,
+            createdTo: times.to,
+          }}
+          showMerchant={false}
+        />
+      </Fragment>
     </>
   );
 }

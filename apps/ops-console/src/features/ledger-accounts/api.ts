@@ -81,9 +81,26 @@ export interface LedgerTransactionsPageResult {
   nextCursor: string | null;
 }
 
-/** Query parameters of the list. Axios leaves out the ones that are undefined. */
+/** The transactions of one operation in one currency. */
+export interface OperationTotal {
+  operation: string;
+  currency: string;
+  transactions: number;
+  /** Minor units, always positive, for refunds too. */
+  amountMinor: number;
+}
+
+export interface LedgerTransactionStats {
+  transactions: number;
+  totals: OperationTotal[];
+}
+
+/** Query parameters of the transaction list and its statistics. Axios leaves out the ones that are undefined. */
 export interface LedgerFilters {
   merchantId?: string;
+  provider?: string;
+  eventId?: string;
+  providerTransactionId?: string;
   operation?: string;
   currency?: string;
   createdFrom?: string;
@@ -124,6 +141,16 @@ export async function getLedgerTransactions(
 ): Promise<LedgerTransactionsPageResult> {
   const response = await api.get<LedgerTransactionsPageResult>('/ledger/transactions', {
     params: { ...filters, cursor },
+  });
+  return response.data;
+}
+
+/** Counts the transactions matching the filters and sums their amounts. */
+export async function getLedgerTransactionStats(
+  filters: LedgerFilters,
+): Promise<LedgerTransactionStats> {
+  const response = await api.get<LedgerTransactionStats>('/ledger/transactions/stats', {
+    params: filters,
   });
   return response.data;
 }

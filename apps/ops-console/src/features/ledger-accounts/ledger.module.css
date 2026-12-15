@@ -5,3 +5,8 @@
 .footer {
   margin-top: 12px;
 }
+
+.error {
+  margin-bottom: 20px;
+  color: var(--color-danger);
+}

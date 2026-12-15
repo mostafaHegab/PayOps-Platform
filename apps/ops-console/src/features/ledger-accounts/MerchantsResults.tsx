@@ -4,7 +4,7 @@ import { Spinner } from '../../components/ui/Spinner';
 import { Toast } from '../../components/ui/Toast';
 import { getErrorMessage } from '../../lib/api';
 import { getLedgerMerchants, type LedgerMerchant, type LedgerAccountFilters } from './api';
-import styles from './LedgerAccountsPage.module.css';
+import styles from './ledger.module.css';
 import { MerchantsStats } from './MerchantsStats';
 import { MerchantsTable } from './MerchantsTable';
 

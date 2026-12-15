@@ -1,8 +1,7 @@
-import { BrowserRouter, Route, Routes } from 'react-router';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
 import { DashboardLayout } from './components/layout';
 import { DeadLetterPage } from './features/dead-letters/DeadLetterPage';
 import { HomePage } from './features/home/HomePage';
-import { LedgerAccountsPage } from './features/ledger-accounts/LedgerAccountsPage';
 import { LedgerTransactionPage } from './features/ledger-accounts/LedgerTransactionPage';
 import { LedgerTransactionsPage } from './features/ledger-accounts/LedgerTransactionsPage';
 import { MerchantPage } from './features/ledger-accounts/MerchantPage';
@@ -24,7 +23,11 @@ export default function App() {
           <Route index element={<HomePage />} />
           <Route path="webhook-events" element={<WebhookEventsPage />} />
           <Route path="webhook-events/:id" element={<WebhookEventPage />} />
-          <Route path="ledger-accounts" element={<LedgerAccountsPage />} />
+          {/* The group has no page of its own. replace: Back doesn't return to the redirect. */}
+          <Route
+            path="ledger-accounts"
+            element={<Navigate to="/ledger-accounts/merchants" replace />}
+          />
           <Route path="ledger-accounts/merchants" element={<MerchantsPage />} />
           <Route path="ledger-accounts/merchants/:merchantId" element={<MerchantPage />} />
           <Route path="ledger-accounts/transactions" element={<LedgerTransactionsPage />} />

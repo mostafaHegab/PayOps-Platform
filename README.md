@@ -84,17 +84,15 @@ The sidebar's **Ledger Accounts** group has three pages:
   merchants, and give the net balance per account type and currency.
   A row opens the merchant's page (`/merchants/:merchantId`): its current balances and its
   transactions, with a date range and filters on operation and currency.
-- **Transactions** (`/transactions`) and **Dead Letter** (`/dead-letter`) are empty (planned).
+  Balances are shown as a debit or credit amount and who owes whom, not as signed numbers.
+- **Transactions** (`/transactions`) lists the ledger transactions of every merchant, newest first,
+  with a date range and filters on merchant ID, provider, event ID, provider transaction ID,
+  operation and currency. It opens on today. Cards count the matching transactions and give the
+  amount of each operation per currency. A row opens the transaction's page (`/transactions/:id`) with what it did
+  to each account (its postings) and a check that debits equal credits.
+- **Dead Letter** (`/dead-letter`) is empty (planned).
 
-Until they are built,
-`/dashboard/ledger-accounts` (linked from the home page) shows the ledger, read-only:
-
-- It opens on the latest ledger transactions of every merchant. Filtering by a merchant ID also
-  shows that merchant's current account balances, which the date and operation filters don't
-  change.
-- Balances are shown as a debit or credit amount and who owes whom, not as signed numbers.
-- A row opens the transaction's page (`/dashboard/ledger-accounts/transactions/:id`) with what it
-  did to each account (its postings) and a check that debits equal credits.
+These pages are read-only. `/dashboard/ledger-accounts` itself redirects to Merchants.
 
 `pnpm dev ops-console` forwards `/api/webhook-events`, `/api/ledger` and `/api/dead-letters` to the
 services on ports 3000 and 3001 (`vite.config.ts`; override with `WEBHOOK_API_URL` and
@@ -742,9 +740,9 @@ Served on the ops host under `/api` (`https://ops.payops.local/api/...`) with **
 yet**, like webhook-api's.
 
 | Endpoint                                     | Returns                                                                         |
-| `GET /ledger/transactions/stats`             | Count, and count and amount per operation and currency, for the same filters    |
 | -------------------------------------------- | ------------------------------------------------------------------------------- |
 | `GET /ledger/transactions`                   | Newest first, cursor-paginated (as `/webhook-events`)                           |
+| `GET /ledger/transactions/stats`             | Count, and count and amount per operation and currency, for the same filters    |
 | `GET /ledger/transactions/:id`               | One transaction with its postings (debits first) and their account types        |
 | `GET /ledger/merchants`                      | Merchants with their account balances, by merchant id, cursor-paginated         |
 | `GET /ledger/accounts/stats`                 | Accounts, merchants and net balance per type and currency, for the same filters |
