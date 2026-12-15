@@ -814,7 +814,7 @@ scripts/                Monorepo tooling, seed data, load tests
 ## Contributing workflow
 
 - `main` is the only long-lived branch. Feature branches start from it, open pull requests
-  into it, are merged with a merge commit, and are deleted after the merge.
+  into it, are squash-merged, and are deleted after the merge.
 - `main` is protected by a repository ruleset (Settings → Rules → Rulesets):
   no deletion or force-push, changes only through a pull request with one approval, and the
   four CI checks (`check (lint)`, `check (typecheck)`, `check (test)`, `check (openapi)`)
