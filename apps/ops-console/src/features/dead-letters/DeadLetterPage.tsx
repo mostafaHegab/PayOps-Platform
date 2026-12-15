@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useLocation, useParams } from 'react-router';
+import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { Button } from '../../components/ui/Button';
 import { Card, Field } from '../../components/ui/Card';
 import cardStyles from '../../components/ui/Card.module.css';
@@ -8,24 +8,27 @@ import { Spinner } from '../../components/ui/Spinner';
 import { Toast } from '../../components/ui/Toast';
 import { getErrorMessage } from '../../lib/api';
 import { formatDateTime } from '../../lib/format';
-import { getDeadLetter, requeueDeadLetter, type DeadLetterDetail } from './api';
+import { deleteDeadLetter, getDeadLetter, requeueDeadLetter, type DeadLetterDetail } from './api';
 import styles from './deadLetters.module.css';
 import { DeadLetterStatusBadge } from './DeadLetterStatusBadge';
 
 /**
  * The page of one dead letter, at /dashboard/ledger-accounts/dead-letter/:id: why it failed,
- * the message itself, and requeue.
+ * the message itself, requeue and delete.
  */
 export function DeadLetterPage() {
   // The :id part of the URL. The route always has one; '' only satisfies TypeScript.
   const { id = '' } = useParams();
   // Set by the link in the table; null when the page was opened from its URL.
   const state = useLocation().state as { search?: string } | null;
+  const listUrl = `/ledger-accounts/dead-letter${state?.search ?? ''}`;
+  const navigate = useNavigate();
   const [letter, setLetter] = useState<DeadLetterDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const [confirming, setConfirming] = useState(false);
-  const [requeuing, setRequeuing] = useState(false);
+  // Which dialog is open, and which request is running.
+  const [confirming, setConfirming] = useState<'requeue' | 'delete' | null>(null);
+  const [running, setRunning] = useState<'requeue' | 'delete' | null>(null);
 
   useEffect(() => {
     getDeadLetter(id)
@@ -34,7 +37,7 @@ export function DeadLetterPage() {
   }, [id]);
 
   async function handleRequeue(current: DeadLetterDetail) {
-    setRequeuing(true);
+    setRunning('requeue');
     setError(null);
     try {
       await requeueDeadLetter(id);
@@ -44,13 +47,27 @@ export function DeadLetterPage() {
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
-      setRequeuing(false);
+      setRunning(null);
+    }
+  }
+
+  async function handleDelete() {
+    setRunning('delete');
+    setError(null);
+    setMessage(null);
+    try {
+      await deleteDeadLetter(id);
+      // This page no longer exists. replace: Back doesn't return to it.
+      await navigate(listUrl, { replace: true });
+    } catch (err) {
+      setError(getErrorMessage(err));
+      setRunning(null);
     }
   }
 
   return (
     <>
-      <Link className={cardStyles.back} to={`/ledger-accounts/dead-letter${state?.search ?? ''}`}>
+      <Link className={cardStyles.back} to={listUrl}>
         ← Back to dead letters
       </Link>
 
@@ -64,11 +81,20 @@ export function DeadLetterPage() {
               <h1 className={styles.heading}>{letter.messageId ?? 'No message ID'}</h1>
               <p>Failed {formatDateTime(letter.deadLetteredAt)}</p>
             </div>
-            {letter.status === 'pending' && (
-              <Button variant="primary" disabled={requeuing} onClick={() => setConfirming(true)}>
-                {requeuing ? 'Sending…' : 'Requeue message'}
+            <div className={styles.actions}>
+              <Button disabled={running !== null} onClick={() => setConfirming('delete')}>
+                {running === 'delete' ? 'Deleting…' : 'Delete message'}
               </Button>
-            )}
+              {letter.status === 'pending' && (
+                <Button
+                  variant="primary"
+                  disabled={running !== null}
+                  onClick={() => setConfirming('requeue')}
+                >
+                  {running === 'requeue' ? 'Sending…' : 'Requeue message'}
+                </Button>
+              )}
+            </div>
           </header>
 
           <div className={cardStyles.grid}>
@@ -98,13 +124,28 @@ export function DeadLetterPage() {
 
       {message && <Toast kind="success" message={message} onClose={() => setMessage(null)} />}
 
-      {confirming && letter && (
+      {confirming === 'requeue' && letter && (
         <ConfirmDialog
           title="Requeue this message?"
           message="It will be sent back to the queue for another try. Fix the cause first, or it will fail again. If the ledger already recorded it, nothing is posted twice."
           confirmLabel="Requeue"
           onConfirm={() => void handleRequeue(letter)}
-          onClose={() => setConfirming(false)}
+          onClose={() => setConfirming(null)}
+        />
+      )}
+
+      {confirming === 'delete' && letter && (
+        <ConfirmDialog
+          title="Delete this message?"
+          message={
+            letter.status === 'pending'
+              ? "It can't be undone. This message was not processed, so the ledger may be missing its transaction."
+              : "It can't be undone. Only this record is deleted: the message already went back to the queue."
+          }
+          confirmLabel="Delete"
+          danger
+          onConfirm={() => void handleDelete()}
+          onClose={() => setConfirming(null)}
         />
       )}
 

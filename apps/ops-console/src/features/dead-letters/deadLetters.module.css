@@ -17,3 +17,10 @@
   font-size: 1.4rem;
   overflow-wrap: anywhere;
 }
+
+/* The buttons of the details page. */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

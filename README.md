@@ -95,6 +95,7 @@ The sidebar's **Ledger Accounts** group has three pages:
   still waiting isn't missed. Cards count the matching messages: total, pending and requeued. A row
   opens the message's page (`/dead-letter/:id`) with its last error, body and headers, and a
   **Requeue** button that sends a pending message back to its queue, after a confirmation.
+  **Delete** removes a message for good, also after a confirmation.
 
 `/dashboard/ledger-accounts` itself redirects to Merchants.
 
@@ -754,8 +755,8 @@ yet**, like webhook-api's.
 | `GET /dead-letters`                          | Dead letters, newest first, cursor-paginated, without body and headers          |
 | `GET /dead-letters/stats`                    | `{"total","pending","requeued"}`, for the same filters                          |
 | `GET /dead-letters/:id`                      | One dead letter with its body and headers                                       |
-| `POST /dead-letters/:id/requeue`             | Sends it back to its queue: `202`; `409` already requeued; `422` body not JSON  |
 | `DELETE /dead-letters/:id`                   | Deletes it for good, pending or requeued: `204`                                 |
+| `POST /dead-letters/:id/requeue`             | Sends it back to its queue: `202`; `409` already requeued; `422` body not JSON  |
 
 - **Transaction filters:** `merchantId`, `provider`, `eventId`, `providerTransactionId`,
   `operation`, `currency`, `createdFrom` (inclusive), `createdTo` (exclusive); `limit` 1 to 100.
@@ -769,9 +770,9 @@ yet**, like webhook-api's.
   `500` rather than a wrong amount.
 - **Dead-letter filters:** `status` (`pending` or `requeued`), `messageId`, `deadLetteredFrom`
   (inclusive) and `deadLetteredTo` (exclusive).
-- **Requeue:** fix the cause first. The copy keeps its message id (the inbox still
 - **Delete:** can't be undone; only a log line with the message id remains. Deleting a pending
   message means the ledger never records it, unless the event is replayed from webhook-api.
+- **Requeue:** fix the cause first. The copy keeps its message id (the inbox still
   deduplicates it) and gets a full set of attempts. It happens once per dead letter, even
   under concurrent requests: `UPDATE ... WHERE status = 'pending'` locks the row, so the
   second request gets `409`; the status commits only after the broker confirms the publish.

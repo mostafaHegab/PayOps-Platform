@@ -70,3 +70,8 @@ export async function getDeadLetter(id: string): Promise<DeadLetterDetail> {
 export async function requeueDeadLetter(id: string): Promise<void> {
   await api.post(`/dead-letters/${encodeURIComponent(id)}/requeue`);
 }
+
+/** Deletes a dead letter for good. */
+export async function deleteDeadLetter(id: string): Promise<void> {
+  await api.delete(`/dead-letters/${encodeURIComponent(id)}`);
+}

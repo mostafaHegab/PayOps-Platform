@@ -6,6 +6,8 @@ interface ConfirmDialogProps {
   title: string;
   message: string;
   confirmLabel: string;
+  /** Makes the confirm button red, for what can't be undone. */
+  danger?: boolean;
   onConfirm: () => void;
   /** Called whenever it closes: Cancel, Escape, or after confirming. */
   onClose: () => void;
@@ -16,6 +18,7 @@ export function ConfirmDialog({
   title,
   message,
   confirmLabel,
+  danger = false,
   onConfirm,
   onClose,
 }: ConfirmDialogProps) {
@@ -44,7 +47,7 @@ export function ConfirmDialog({
       <p id="confirm-message">{message}</p>
       <div className={styles.actions}>
         <Button onClick={() => dialogRef.current?.close()}>Cancel</Button>
-        <Button variant="primary" onClick={handleConfirm}>
+        <Button variant={danger ? 'danger' : 'primary'} onClick={handleConfirm}>
           {confirmLabel}
         </Button>
       </div>

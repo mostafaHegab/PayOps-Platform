@@ -33,3 +33,14 @@
 .secondary:hover:enabled {
   background: var(--color-surface-muted);
 }
+
+/* For what can't be undone. */
+.danger {
+  border-color: transparent;
+  background: var(--color-danger);
+  color: var(--color-surface);
+}
+
+.danger:hover:enabled {
+  background: color-mix(in srgb, var(--color-danger) 85%, var(--color-heading));
+}

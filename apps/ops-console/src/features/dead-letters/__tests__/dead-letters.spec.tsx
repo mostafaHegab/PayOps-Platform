@@ -12,6 +12,7 @@ const getDeadLetters = vi.mocked(api.getDeadLetters);
 const getDeadLetterStats = vi.mocked(api.getDeadLetterStats);
 const getDeadLetter = vi.mocked(api.getDeadLetter);
 const requeueDeadLetter = vi.mocked(api.requeueDeadLetter);
+const deleteDeadLetter = vi.mocked(api.deleteDeadLetter);
 
 const letter: api.DeadLetterDetail = {
   id: 'id-1',
@@ -33,6 +34,7 @@ beforeEach(() => {
   getDeadLetterStats.mockResolvedValue({ total: 1234, pending: 34, requeued: 1200 });
   getDeadLetter.mockResolvedValue(letter);
   requeueDeadLetter.mockResolvedValue();
+  deleteDeadLetter.mockResolvedValue();
 });
 
 /** Opens a URL, with the same two routes as App.tsx. */
@@ -151,4 +153,37 @@ it('shows why a requeue failed, and still offers it', async () => {
   await screen.findByRole('alert');
   screen.getByText('pending');
   screen.getByText('Requeue message');
+});
+
+it('deletes only after the confirmation, and goes back to the same filters', async () => {
+  open('?status=pending');
+  await userEvent.click(await screen.findByText('mockpay:evt_1'));
+  await userEvent.click(await screen.findByText('Delete message'));
+  screen.getByText(/the ledger may be missing its transaction/);
+  await userEvent.click(screen.getByText('Cancel'));
+  expect(deleteDeadLetter).not.toHaveBeenCalled();
+
+  getDeadLetters.mockResolvedValue({ items: [], nextCursor: null });
+  await userEvent.click(screen.getByText('Delete message'));
+  await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
+  await screen.findByText(/No dead letters found/);
+  expect(deleteDeadLetter).toHaveBeenCalledExactlyOnceWith('id-1');
+  expect(getDeadLetters).toHaveBeenLastCalledWith({ status: 'pending' });
+});
+
+it('stays on the message when the delete fails', async () => {
+  deleteDeadLetter.mockRejectedValue(new Error('down'));
+  open('/id-1');
+  await userEvent.click(await screen.findByText('Delete message'));
+  await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
+  await screen.findByRole('alert');
+  expect(screen.getByText<HTMLButtonElement>('Delete message').disabled).toBe(false);
+});
+
+it('can delete a requeued message too, but not requeue it', async () => {
+  getDeadLetter.mockResolvedValue({ ...letter, status: 'requeued' });
+  open('/id-1');
+  await userEvent.click(await screen.findByText('Delete message'));
+  screen.getByText(/already went back to the queue/);
+  expect(screen.queryByText('Requeue message')).toBeNull();
 });
