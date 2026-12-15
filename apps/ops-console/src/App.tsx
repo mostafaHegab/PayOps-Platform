@@ -2,6 +2,7 @@ import { BrowserRouter, Route, Routes } from 'react-router';
 import { DashboardLayout } from './components/layout';
 import { HomePage } from './features/home/HomePage';
 import { LedgerAccountsPage } from './features/ledger-accounts/LedgerAccountsPage';
+import { LedgerTransactionPage } from './features/ledger-accounts/LedgerTransactionPage';
 import { WebhookEventPage } from './features/webhook-events/WebhookEventPage';
 import { WebhookEventsPage } from './features/webhook-events/WebhookEventsPage';
 
@@ -20,6 +21,7 @@ export default function App() {
           <Route path="webhook-events" element={<WebhookEventsPage />} />
           <Route path="webhook-events/:id" element={<WebhookEventPage />} />
           <Route path="ledger-accounts" element={<LedgerAccountsPage />} />
+          <Route path="ledger-accounts/transactions/:id" element={<LedgerTransactionPage />} />
           <Route path="*" element={<h1>Page not found</h1>} />
         </Route>
       </Routes>

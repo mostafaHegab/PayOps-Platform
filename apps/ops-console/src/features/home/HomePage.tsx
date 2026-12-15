@@ -7,7 +7,6 @@ interface Section {
   icon: IconName;
   title: string;
   description: string;
-  planned?: boolean;
 }
 
 const sections: Section[] = [
@@ -22,7 +21,6 @@ const sections: Section[] = [
     icon: 'ledger',
     title: 'Ledger accounts',
     description: 'Merchant balances and the double-entry postings behind them.',
-    planned: true,
   },
 ];
 
@@ -41,10 +39,7 @@ export function HomePage() {
               <Icon name={section.icon} size={24} />
             </span>
             <span>
-              <strong className={styles.title}>
-                {section.title}
-                {section.planned && <span className={styles.planned}>Planned</span>}
-              </strong>
+              <strong className={styles.title}>{section.title}</strong>
               {section.description}
             </span>
             <span className={styles.arrow}>

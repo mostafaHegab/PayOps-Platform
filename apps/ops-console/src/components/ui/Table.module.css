@@ -64,3 +64,8 @@
   font-family: var(--font-mono);
   font-size: 13px;
 }
+
+.table tfoot tr {
+  border-top: 1px solid var(--color-border);
+  background: var(--color-surface-muted);
+}

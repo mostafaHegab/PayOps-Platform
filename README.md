@@ -15,7 +15,7 @@ It is a learning project, built in phases over a 32-week roadmap. All data is sy
 | ---------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------- |
 | Webhook API (NestJS)         | `services/webhook-api/`   | Signed ingestion, deduplicated storage, RabbitMQ publishing; ops endpoints (list, create, replay) |
 | Ledger worker (NestJS)       | `services/ledger-worker/` | Double-entry postings, retry queue, DLQ; ops endpoints (transactions, balances, dead letters)     |
-| Ops console (React)          | `apps/ops-console/`       | Landing page (`/`), webhook events page with replay (`/dashboard`); other screens planned         |
+| Ops console (React)          | `apps/ops-console/`       | Landing page (`/`), webhook events (with replay) and ledger pages (`/dashboard`); others planned  |
 | AI Copilot (Python, FastAPI) | `services/ai-copilot/`    | Planned (Phase 3)                                                                                 |
 | Wallet service (NestJS)      | `services/wallet/`        | Planned (Phase 4)                                                                                 |
 
@@ -61,15 +61,24 @@ copy the connection block from `.env.example`.
 The ops console is two pages: a static landing page at `/` (`index.html` and `landing/`, plain
 HTML, CSS and JS) and the React app at `/dashboard` (`dashboard/index.html` and `src/`), which has
 three pages (React Router). Both have a light/dark switch; the choice is saved in the browser and
-shared between them (`public/theme.js`). `/dashboard` links to
-the other two; `/dashboard/ledger-accounts` is a placeholder;
+shared between them (`public/theme.js`). `/dashboard` links to the other two. Requests go
+through one axios instance (`src/lib/api.ts`) with a 22 s timeout; there is no caching, no
+automatic retries and no authentication yet.
+
 `/dashboard/webhook-events` lists the stored webhook events, newest first:
 
 - The filters match IDs exactly. Dates are days in the browser's time zone.
 - A row opens the event's page (`/dashboard/webhook-events/:id`) with its metadata and a
-  **Replay event** button. No authentication yet.
-- Requests go through one axios instance (`src/lib/api.ts`) with a 22 s timeout. No caching and
-  no automatic retries.
+  **Replay event** button.
+
+`/dashboard/ledger-accounts` shows the ledger, read-only:
+
+- It opens on the latest ledger transactions of every merchant. Searching for a merchant ID
+  (exact match, kept in the URL as `?merchantId=`) shows that merchant's account balances and
+  transactions. There is no list of all accounts, because the ledger API has none.
+- Balances are shown as a debit or credit amount and who owes whom, not as signed numbers.
+- A row opens the transaction's page (`/dashboard/ledger-accounts/transactions/:id`) with its
+  postings and the debit and credit totals.
 
 `pnpm dev ops-console` forwards `/api/webhook-events`, `/api/ledger` and `/api/dead-letters` to the
 services on ports 3000 and 3001 (`vite.config.ts`; override with `WEBHOOK_API_URL` and

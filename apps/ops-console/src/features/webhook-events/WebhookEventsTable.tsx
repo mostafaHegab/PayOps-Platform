@@ -1,8 +1,9 @@
 import { Link } from 'react-router';
+import { OperationBadge } from '../../components/ui/OperationBadge';
+import styles from '../../components/ui/Table.module.css';
 import { formatDateTime, formatMoney } from '../../lib/format';
 import type { WebhookEvent } from './api';
-import { OperationBadge, StatusBadge } from './badges';
-import styles from './WebhookEventsTable.module.css';
+import { StatusBadge } from './StatusBadge';
 
 /** The list of events. Clicking a row opens that event's page. */
 export function WebhookEventsTable({ events }: { events: WebhookEvent[] }) {

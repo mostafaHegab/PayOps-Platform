@@ -1,14 +1,16 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { Button } from '../../components/ui/Button';
+import { Card, Field } from '../../components/ui/Card';
+import cardStyles from '../../components/ui/Card.module.css';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
-import { Icon, type IconName } from '../../components/ui/Icon';
+import { OperationBadge } from '../../components/ui/OperationBadge';
 import { Spinner } from '../../components/ui/Spinner';
 import { Toast } from '../../components/ui/Toast';
 import { getErrorMessage } from '../../lib/api';
 import { formatDateTime, formatMoney } from '../../lib/format';
 import { getWebhookEvent, replayWebhookEvent, type WebhookEventDetail } from './api';
-import { OperationBadge, StatusBadge } from './badges';
+import { StatusBadge } from './StatusBadge';
 import styles from './WebhookEventPage.module.css';
 
 /** The page of one event, at /dashboard/webhook-events/:id: all its fields, and replay. */
@@ -43,7 +45,7 @@ export function WebhookEventPage() {
 
   return (
     <>
-      <Link className={styles.back} to="/webhook-events">
+      <Link className={cardStyles.back} to="/webhook-events">
         ← Back to webhook events
       </Link>
 
@@ -51,10 +53,10 @@ export function WebhookEventPage() {
 
       {event && (
         <>
-          <header className={`${styles.card} ${styles.summary} ${styles[event.status]}`}>
+          <header className={`${cardStyles.card} ${cardStyles.summary} ${styles[event.status]}`}>
             <div>
               <OperationBadge operation={event.operation} />
-              <h1 className={styles.amount}>
+              <h1 className={cardStyles.amount}>
                 {formatMoney(event.amountMinor, event.currency)}
                 <StatusBadge status={event.status} />
               </h1>
@@ -65,20 +67,18 @@ export function WebhookEventPage() {
             </Button>
           </header>
 
-          <div className={styles.grid}>
-            <section className={styles.card}>
-              <CardTitle icon="card" text="Payment" />
-              <dl className={styles.fields}>
+          <div className={cardStyles.grid}>
+            <Card icon="card" title="Payment">
+              <dl className={cardStyles.fields}>
                 <Field label="Merchant" value={event.merchantId} />
                 <Field label="Merchant order" value={event.merchantOrderId} />
                 <Field label="Transaction" value={event.transactionId} />
                 <Field label="Currency" value={event.currency} />
               </dl>
-            </section>
+            </Card>
 
-            <section className={styles.card}>
-              <CardTitle icon="inbox" text="Event" />
-              <dl className={styles.fields}>
+            <Card icon="inbox" title="Event">
+              <dl className={cardStyles.fields}>
                 <Field label="Event ID" value={event.eventId} />
                 <Field label="Provider" value={event.provider} />
                 <Field label="Source" value={event.source} />
@@ -87,16 +87,15 @@ export function WebhookEventPage() {
                   value={event.occurredAt ? formatDateTime(event.occurredAt) : 'Not sent'}
                 />
               </dl>
-            </section>
+            </Card>
 
-            <section className={`${styles.card} ${styles.wide}`}>
-              <CardTitle icon="code" text="Metadata" />
+            <Card icon="code" title="Metadata" wide>
               {event.metadata ? (
                 <pre className={styles.metadata}>{JSON.stringify(event.metadata, null, 2)}</pre>
               ) : (
                 <p>None sent.</p>
               )}
-            </section>
+            </Card>
           </div>
         </>
       )}
@@ -118,27 +117,5 @@ export function WebhookEventPage() {
         <Toast kind="error" message={error} onClose={event ? () => setError(null) : undefined} />
       )}
     </>
-  );
-}
-
-/** A card's heading, with its icon. */
-function CardTitle({ icon, text }: { icon: IconName; text: string }) {
-  return (
-    <h2 className={styles.cardTitle}>
-      <span className={styles.cardIcon}>
-        <Icon name={icon} size={18} />
-      </span>
-      {text}
-    </h2>
-  );
-}
-
-/** One label and its value in a card. */
-function Field({ label, value }: { label: string; value: string }) {
-  return (
-    <div className={styles.field}>
-      <dt>{label}</dt>
-      <dd>{value}</dd>
-    </div>
   );
 }
