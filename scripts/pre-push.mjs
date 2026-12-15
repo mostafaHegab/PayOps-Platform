@@ -5,7 +5,7 @@
 // Git sends one line per ref on stdin: "<local ref> <local sha> <remote ref> <remote sha>".
 // The range to check is remote sha..local sha, i.e. exactly what the remote doesn't have yet.
 // For a new branch the remote sha is all zeros, so we fall back to where it forked from
-// the default branch (dev). If even that is unknown, everything is checked.
+// the default branch (main). If even that is unknown, everything is checked.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -25,9 +25,9 @@ function baseFor(localSha, remoteSha) {
   if (!ZERO_SHA.test(remoteSha) && gitOk('cat-file', '-e', `${remoteSha}^{commit}`)) {
     return remoteSha;
   }
-  // New branch (or remote tip we never fetched): diff against the fork point from the
-  // integration branch. origin/HEAD tracks the repo's default branch (dev) when it's set.
-  for (const ref of ['origin/HEAD', 'origin/dev']) {
+  // New branch (or remote tip we never fetched): diff against the fork point from
+  // main. origin/HEAD tracks the repo's default branch (main) when it's set.
+  for (const ref of ['origin/HEAD', 'origin/main']) {
     if (gitOk('rev-parse', '--verify', '--quiet', ref)) {
       return git('merge-base', localSha, ref);
     }

@@ -93,10 +93,10 @@ pnpm typecheck                # tsc --noEmit per project (src, tests, migrations
 pnpm openapi                  # build, then write services/<service>/openapi.json (no server/DB; commit the result)
 pnpm test                     # unit tests (spec files live in __tests__/ folders)
 pnpm test:integration         # integration tests (needs the Compose stack)
-pnpm nx affected -t lint typecheck test # only projects changed vs dev (nx.json defaultBase)
+pnpm nx affected -t lint typecheck test # only projects changed vs main (nx.json defaultBase)
 # git pre-push hook (Husky, scripts/pre-push.mjs): lints root scripts, then runs
 # `nx affected -t lint typecheck test` for the commits being pushed. Bypass once: git push --no-verify
-# CI (.github/workflows/ci.yml): nx affected -t lint / typecheck / test / openapi (fails if a committed openapi.json is stale) on pull requests into dev/staging/pre-prod/main (base = PR target)
+# CI (.github/workflows/ci.yml): nx affected -t lint / typecheck / test / openapi (fails if a committed openapi.json is stale) on pull requests into main (base = PR target)
 
 # start/dev/build/lint/typecheck/test/test:integration/openapi take project names as plain args
 # (scripts/nx-run.mjs). The @payops/ scope is optional; unknown names fail; flags pass to Nx.

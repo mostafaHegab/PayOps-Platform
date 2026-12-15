@@ -89,7 +89,7 @@ pnpm nx affected -t lint typecheck test # only projects changed vs dev
 
 A Husky pre-push hook lints, type-checks and tests the projects affected by the commits being
 pushed. CI (`.github/workflows/ci.yml`) runs the same three checks on each pull request into
-`dev`, `staging`, `pre-prod` or `main` (other target branches run nothing), as
+`main` (other target branches run nothing), as
 separate jobs: `check (lint)`, `check (typecheck)` and `check (test)`. A fourth job,
 `check (openapi)`, re-exports the specs and fails if a committed `openapi.json` differs
 (run `pnpm openapi` and commit the result). Both run only the
@@ -813,15 +813,15 @@ scripts/                Monorepo tooling, seed data, load tests
 
 ## Contributing workflow
 
-- Feature branches open pull requests into `dev` and are squash-merged.
-- Promotions go `dev` → `staging` → `pre-prod` → `main` with merge commits.
-- All of these branches are protected by repository rulesets (Settings → Rules → Rulesets):
+- `main` is the only long-lived branch. Feature branches start from it, open pull requests
+  into it, are merged with a merge commit, and are deleted after the merge.
+- `main` is protected by a repository ruleset (Settings → Rules → Rulesets):
   no deletion or force-push, changes only through a pull request with one approval, and the
   four CI checks (`check (lint)`, `check (typecheck)`, `check (test)`, `check (openapi)`)
   must pass, reported
-  by GitHub Actions, on a branch that is up to date with its target. A pull request can't
+  by GitHub Actions, on a branch that is up to date with `main`. A pull request can't
   merge while a check fails or is missing.
-- Repository admins can bypass the rulesets (merge without the approval or the checks, or
+- Repository admins can bypass the ruleset (merge without the approval or the checks, or
   push directly). With a single maintainer that is the only way to merge, since you can't
   approve your own pull request; tick the bypass box only after the checks have passed.
 

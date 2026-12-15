@@ -10,13 +10,12 @@
 name: CI
 
 on:
-  # Pull requests into the protected branches only (opened, new commits pushed, reopened):
-  # their rulesets require these checks before a merge. A pull request into any other
-  # branch (e.g. one feature branch into another) runs nothing. The filter matches the
-  # pull request's target branch, not the branch it comes from. Keep the list in step with
-  # the rulesets (README "Contributing workflow").
+  # Pull requests into main only (opened, new commits pushed, reopened): its ruleset requires
+  # these checks before a merge. A pull request into any other branch (e.g. one feature
+  # branch into another) runs nothing. The filter matches the pull request's target branch,
+  # not the branch it comes from (README "Contributing workflow").
   pull_request:
-    branches: [dev, staging, pre-prod, main]
+    branches: [main]
 
 # Read-only token: these jobs only read the code. Anything that needs more (comments,
 # packages) asks for it per job.
