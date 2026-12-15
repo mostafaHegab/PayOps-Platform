@@ -10,6 +10,8 @@
   --color-heading: #111827;
   --color-accent: #0f766e;
   --color-accent-soft: rgba(15, 118, 110, 0.1);
+  --color-warning: #b45309;
+  --color-danger: #b91c1c;
 
   --radius-small: 6px;
   --shadow: 0 1px 2px rgba(17, 24, 39, 0.06), 0 4px 12px rgba(17, 24, 39, 0.06);
@@ -32,6 +34,8 @@
     --color-heading: #f3f5f8;
     --color-accent: #2dd4bf;
     --color-accent-soft: rgba(45, 212, 191, 0.12);
+    --color-warning: #fbbf24;
+    --color-danger: #f87171;
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 4px 12px rgba(0, 0, 0, 0.3);
   }
 }
@@ -46,11 +50,16 @@ body {
   margin: 0;
 }
 
-h1 {
+h1,
+h2 {
   margin: 0 0 8px;
   color: var(--color-heading);
   font-size: 1.5rem;
   line-height: 1.2;
+}
+
+h2 {
+  font-size: 1.2rem;
 }
 
 p {

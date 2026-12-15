@@ -1,0 +1,61 @@
+.scroll {
+  overflow-x: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-small);
+  background: var(--color-surface);
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.table th,
+.table td {
+  padding: 10px 14px;
+  text-align: left;
+}
+
+.table th {
+  background: var(--color-surface-muted);
+  color: var(--color-heading);
+}
+
+.table tbody tr {
+  position: relative; /* what .open::after fills */
+  border-top: 1px solid var(--color-border);
+}
+
+.table tbody tr:hover {
+  background: var(--color-surface-muted);
+}
+
+.table .amount {
+  text-align: right;
+}
+
+.open {
+  color: var(--color-accent);
+  text-decoration: none;
+}
+
+/* Makes the whole row clickable. */
+.open::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.succeeded {
+  color: var(--color-accent);
+}
+
+.pending {
+  color: var(--color-warning);
+}
+
+.failed {
+  color: var(--color-danger);
+}

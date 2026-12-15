@@ -1,0 +1,14 @@
+.heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+
+.heading h1 {
+  margin: 0;
+}
+
+.footer {
+  margin-top: 12px;
+}

@@ -1,0 +1,56 @@
+.toast {
+  position: fixed; /* over the page: nothing moves when it appears, and it stays on scroll */
+  top: calc(var(--header-height) + 16px);
+  right: 16px;
+  z-index: 20;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: min(400px, calc(100vw - 32px));
+  padding: 14px 16px;
+  border: 1px solid; /* coloured by .success and .error */
+  border-left-width: 4px;
+  border-radius: var(--radius-small);
+  background: var(--color-surface);
+  color: var(--color-heading);
+  box-shadow: var(--shadow);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  animation: slide-in 200ms ease;
+}
+
+.success {
+  border-color: var(--color-accent);
+}
+
+.error {
+  border-color: var(--color-danger);
+}
+
+.toast p {
+  flex: 1;
+}
+
+.close {
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--color-text);
+  font: inherit;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+@keyframes slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    animation: none;
+  }
+}

@@ -15,7 +15,7 @@ It is a learning project, built in phases over a 32-week roadmap. All data is sy
 | ---------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------- |
 | Webhook API (NestJS)         | `services/webhook-api/`   | Signed ingestion, deduplicated storage, RabbitMQ publishing; ops endpoints (list, create, replay) |
 | Ledger worker (NestJS)       | `services/ledger-worker/` | Double-entry postings, retry queue, DLQ; ops endpoints (transactions, balances, dead letters)     |
-| Ops console (React)          | `apps/ops-console/`       | Static landing page (`/`), React app shell (`/dashboard`), nginx; screens planned (Phase 2)       |
+| Ops console (React)          | `apps/ops-console/`       | Landing page (`/`), webhook events page with replay (`/dashboard`); other screens planned         |
 | AI Copilot (Python, FastAPI) | `services/ai-copilot/`    | Planned (Phase 3)                                                                                 |
 | Wallet service (NestJS)      | `services/wallet/`        | Planned (Phase 4)                                                                                 |
 
@@ -60,9 +60,14 @@ copy the connection block from `.env.example`.
 
 The ops console is two pages: a static landing page at `/` (`index.html` and `landing/`, plain
 HTML, CSS and JS) and the React app at `/dashboard` (`dashboard/index.html` and `src/`), which has
-its layout and routing (React Router) so far. Its three pages, `/dashboard`,
-`/dashboard/webhook-events` and `/dashboard/ledger-accounts`, are placeholders.
-The landing page's **Open dashboard** button links to it.
+three pages (React Router). `/dashboard` and `/dashboard/ledger-accounts` are placeholders;
+`/dashboard/webhook-events` lists the stored webhook events, newest first:
+
+- The filters match IDs exactly. Dates are days in the browser's time zone.
+- A row opens the event's page (`/dashboard/webhook-events/:id`) with its metadata and a
+  **Replay event** button. No authentication yet.
+- Requests go through one axios instance (`src/lib/api.ts`) with a 22 s timeout. No caching and
+  no automatic retries.
 
 `pnpm dev ops-console` forwards `/api/webhook-events`, `/api/ledger` and `/api/dead-letters` to the
 services on ports 3000 and 3001 (`vite.config.ts`; override with `WEBHOOK_API_URL` and
@@ -82,7 +87,7 @@ pnpm start [project...]       # build, then run from dist
 pnpm build [project...]
 pnpm lint [project...]
 pnpm typecheck [project...]   # tsc --noEmit: sources, tests and migrations
-pnpm test [project...]        # unit tests (__tests__/*.spec.ts)
+pnpm test [project...]        # unit tests (__tests__/*.spec.ts; Jest, Vitest in the console)
 pnpm openapi [project...]     # build, then write services/<service>/openapi.json
 pnpm nx affected -t lint typecheck test # only projects changed vs main
 ```
@@ -103,8 +108,8 @@ affects. Integration tests and image builds in CI are planned.
 Redis (`scripts/export-openapi.mjs`). It boots the compiled app module in Nest's preview mode,
 which resolves the modules and controllers but never runs providers, so nothing connects.
 Missing env vars are filled from `.env.example` so config validation passes. The JSON files
-are committed: API changes show up in pull-request diffs, and the ops console (planned) will
-generate its client types from them. Run it after changing a controller, DTO or docs
+are committed: API changes show up in pull-request diffs, and the ops
+console could generate its client types from them (its types are hand-written today). Run it after changing a controller, DTO or docs
 decorator, and commit the result.
 
 Services load shared packages (`packages/*`) from their compiled `dist/`. Nx builds them
