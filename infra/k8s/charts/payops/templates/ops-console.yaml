@@ -1,5 +1,5 @@
 {{- /*
-The ops console (values: opsConsole): nginx serving the built React app and forwarding
+The ops console (values: opsConsole): nginx serving the landing page and React app, and forwarding
 /api/webhook-events, /api/ledger and /api/dead-letters to the webhook-api and ledger-worker
 Services (apps/ops-console/nginx). Reached only through the ops Ingress (ingress.yaml).
 

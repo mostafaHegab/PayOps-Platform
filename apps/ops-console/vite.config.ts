@@ -1,5 +1,5 @@
 import react from '@vitejs/plugin-react';
-import { defineConfig, type ProxyOptions } from 'vite';
+import { defineConfig, type Connect, type Plugin, type ProxyOptions } from 'vite';
 
 // The console calls same-origin /api/... URLs; the dev server forwards them to the services,
 // as nginx does in the image (nginx/default.conf.template). Same variables and defaults in
@@ -18,13 +18,54 @@ function toService(target: string): ProxyOptions {
   return { target, rewrite: (path) => path.replace(/^\/api/, '') };
 }
 
+/**
+ * Serves the React app for every page under /dashboard, so client-side routes
+ * (/dashboard/ledger, reloaded or opened from a link) load it. nginx does the same in the
+ * image. Covers `vite` and `vite preview`; it has no effect on the build.
+ * @returns The Vite plugin.
+ */
+function dashboardFallback(): Plugin {
+  const rewriteToApp: Connect.NextHandleFunction = (req, _res, next) => {
+    const [path, query] = (req.url ?? '').split('?', 2);
+    const inDashboard = path === '/dashboard' || path.startsWith('/dashboard/');
+    // Page loads only: scripts and other assets don't ask for text/html.
+    if (inDashboard && req.headers.accept?.includes('text/html')) {
+      req.url = '/dashboard/index.html' + (query ? `?${query}` : '');
+    }
+    next();
+  };
+  return {
+    name: 'payops:dashboard-fallback',
+    configureServer(server) {
+      server.middlewares.use(rewriteToApp);
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use(rewriteToApp);
+    },
+  };
+}
+
 // https://vite.dev/config/
 export default defineConfig({
   devtools: {
     // Remove this `apply` property to enable devtools for build as well
     apply: 'serve',
   },
-  plugins: [react()],
+  // Two separate pages, not one single-page app: an unknown path is a 404 instead of the
+  // landing page, as in nginx.
+  appType: 'mpa',
+  build: {
+    // Only old browsers need the polyfill, and it would add a script to the landing page that
+    // is shared with the React app.
+    modulePreload: { polyfill: false },
+    rolldownOptions: {
+      input: {
+        landing: 'index.html', // static HTML/CSS/JS, served at /
+        dashboard: 'dashboard/index.html', // the React app, served at /dashboard
+      },
+    },
+  },
+  plugins: [react(), dashboardFallback()],
   server: {
     // Only the operations routes. Anything else under /api (e.g. /api/metrics) is not
     // forwarded, matching nginx, so the console can't come to depend on internal endpoints.

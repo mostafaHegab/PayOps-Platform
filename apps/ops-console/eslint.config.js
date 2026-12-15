@@ -19,4 +19,12 @@ export default defineConfig([
       globals: globals.browser,
     },
   },
+  {
+    // The static landing page's plain JavaScript.
+    files: ['landing/**/*.js'],
+    extends: [js.configs.recommended],
+    languageOptions: {
+      globals: globals.browser,
+    },
+  },
 ]);

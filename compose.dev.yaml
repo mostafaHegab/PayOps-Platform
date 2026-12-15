@@ -80,7 +80,7 @@ services:
     image: payops/ops-console:dev
     environment:
       NODE_ENV: development
-    # The dev image is Node (no wget); Vite answers every path with the app, so / is enough.
+    # The dev image is Node (no wget); Vite serves the landing page at /, so that is enough.
     healthcheck:
       test:
         - CMD
@@ -100,6 +100,12 @@ services:
         - action: sync
           path: apps/ops-console/index.html
           target: /repo/apps/ops-console/index.html
+        - action: sync
+          path: apps/ops-console/landing
+          target: /repo/apps/ops-console/landing
+        - action: sync
+          path: apps/ops-console/dashboard
+          target: /repo/apps/ops-console/dashboard
         - action: rebuild
           path: apps/ops-console/package.json
         - action: rebuild

@@ -15,7 +15,7 @@ It is a learning project, built in phases over a 32-week roadmap. All data is sy
 | ---------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------- |
 | Webhook API (NestJS)         | `services/webhook-api/`   | Signed ingestion, deduplicated storage, RabbitMQ publishing; ops endpoints (list, create, replay) |
 | Ledger worker (NestJS)       | `services/ledger-worker/` | Double-entry postings, retry queue, DLQ; ops endpoints (transactions, balances, dead letters)     |
-| Ops console (React)          | `apps/ops-console/`       | Static landing page (Vite + React) behind nginx, proxying `/api`; screens planned (Phase 2)       |
+| Ops console (React)          | `apps/ops-console/`       | Static landing page (`/`), starter React app (`/dashboard`), nginx; screens planned (Phase 2)     |
 | AI Copilot (Python, FastAPI) | `services/ai-copilot/`    | Planned (Phase 3)                                                                                 |
 | Wallet service (NestJS)      | `services/wallet/`        | Planned (Phase 4)                                                                                 |
 
@@ -57,6 +57,10 @@ copy the connection block from `.env.example`.
 | Webhook API   | `http://localhost:3000`                           |
 | Ledger worker | `http://localhost:3001` (probes and metrics only) |
 | Ops console   | `http://localhost:5173` (`pnpm dev ops-console`)  |
+
+The ops console is two pages: a static landing page at `/` (`index.html` and `landing/`, plain
+HTML, CSS and JS) and the React app at `/dashboard` (`dashboard/index.html` and `src/`), which is
+still the Vite starter page. The landing page's **Open dashboard** button links to it.
 
 `pnpm dev ops-console` forwards `/api/webhook-events`, `/api/ledger` and `/api/dead-letters` to the
 services on ports 3000 and 3001 (`vite.config.ts`; override with `WEBHOOK_API_URL` and
@@ -197,7 +201,8 @@ nginx (`apps/ops-console/nginx/`) gives the browser a single origin:
 | `/api/ledger/**`, `/api/dead-letters/**` | `LEDGER_WORKER_URL` (default `http://ledger-worker:3001`), without `/api` |
 | any other `/api/**`                      | 404: `/metrics`, the probes and `/webhooks` are never exposed             |
 | `/healthz`, `/readyz`                    | nginx's own probes                                                        |
-| everything else                          | a built file, or `index.html` (client-side routes)                        |
+| `/dashboard`, `/dashboard/**`            | the React app, `dashboard/index.html` (client-side routes)                |
+| everything else                          | the landing page at `/`, or a built file; otherwise 404                   |
 
 - The defaults are the Compose service names and the Kubernetes Service names, so neither
   sets them. nginx resolves them once at startup and exits if they don't resolve.
@@ -206,7 +211,7 @@ nginx (`apps/ops-console/nginx/`) gives the browser a single origin:
 - Access logs are JSON with `correlation_id` (from `x-correlation-id`, which is passed on).
 - Headers: a Content Security Policy that allows only the console's own origin, plus
   `nosniff`, `X-Frame-Options: DENY` and `Referrer-Policy: same-origin`. Hashed files under
-  `/assets` are cached for a year; `index.html` is never cached.
+  `/assets` are cached for a year; the HTML files are never cached.
 - No `/metrics` yet (nginx has no Prometheus endpoint built in).
 
 ### Compose: full local stack
@@ -288,7 +293,7 @@ pnpm compose:down   # remove the containers (from another terminal, or after Ctr
 | `services/<name>/src/**`                                                                        | The file is copied into the container; Nest recompiles and restarts the app |
 | `packages/common/src/**`, a `package.json`, `pnpm-lock.yaml`, `tsconfig*.json`, `nest-cli.json` | The image is rebuilt and the container recreated                            |
 | `services/<name>/.env`                                                                          | Nothing; Ctrl+C and run `pnpm compose:dev` again to recreate it             |
-| `apps/ops-console/src/**`, `public/**`, `index.html`                                            | The file is copied in; Vite hot-reloads the page                            |
+| `apps/ops-console/src/**`, `landing/**`, `dashboard/**`, `public/**`, `index.html`              | The file is copied in; Vite hot-reloads the page                            |
 | `apps/ops-console/package.json`, `vite.config.ts`, `tsconfig.app.json`                          | The image is rebuilt and the container recreated                            |
 
 - Files are copied in, not bind-mounted, so changes are detected reliably on Docker Desktop
@@ -792,7 +797,7 @@ Every service also exposes `/healthz`, `/readyz` and `/metrics` (Prometheus), pr
 ```
 services/webhook-api/   Webhook ingestion API
 services/ledger-worker/ Queue consumer, ledger postings
-apps/ops-console/       Ops console and Copilot UI (Vite + React; landing page only)
+apps/ops-console/       Ops console and Copilot UI (static landing page; React app at /dashboard)
 services/ai-copilot/    AI Copilot and MCP server            (planned)
 services/wallet/        Wallets and transfers                (planned)
 evals/                  Golden datasets and eval runner      (planned)

@@ -115,8 +115,8 @@ services:
         requests: { cpu: 100m, memory: 256Mi }
         limits: { memory: 768Mi }
 
-# The ops console (apps/ops-console): nginx serving the React app at / and forwarding
-# /api/webhook-events, /api/ledger and /api/dead-letters to the services' ClusterIP
+# The ops console (apps/ops-console): nginx serving the landing page at /, the React
+# app at /dashboard, and forwarding /api/webhook-events, /api/ledger and /api/dead-letters to the services' ClusterIP
 # Services (templates/ops-console.yaml). Image: <registry>/ops-console:<tag>.
 #
 # enabled also turns on the ops Ingress (ingress.ops), the console's only way in.

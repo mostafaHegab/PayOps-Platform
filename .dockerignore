@@ -3,7 +3,7 @@
 # Only what `pnpm install`, `nest build`, `vite build`, `pnpm dev` and `pnpm migration:run`
 # need is sent: the workspace manifests (package.json, pnpm-*.yaml, nx.json, tsconfig*.json),
 # scripts/nx-run.mjs, scripts/migrate.mjs and each project's src/, migrations/ and build
-# config (the console also needs index.html, public/ and nginx/).
+# config (the console also needs index.html, landing/, dashboard/, public/ and nginx/).
 
 # ---- Dependencies and build output (rebuilt inside the image) ------------------------
 **/node_modules

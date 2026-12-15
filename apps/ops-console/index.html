@@ -1,4 +1,6 @@
 <!doctype html>
+<!-- The landing page at /: plain HTML, CSS and JS, no React. The React app is a separate page,
+     dashboard/index.html, served at /dashboard. -->
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
@@ -9,9 +11,259 @@
       name="description"
       content="Operations console for the PayOps payments platform: webhooks, ledger and dead letters."
     />
+    <link rel="stylesheet" href="/landing/landing.css" />
+    <script type="module" src="/landing/landing.js"></script>
   </head>
   <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
+    <header class="site-header">
+      <div class="site-header-inner">
+        <a class="brand" href="#overview" aria-label="PayOps Ops Console, back to top">
+          <span class="mark">
+            <svg
+              width="1em"
+              height="1em"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <path d="M4 7h12a4 4 0 0 1 0 8H9v4M4 7v12M8 11h8" />
+            </svg>
+          </span>
+          <span class="name">PayOps <span class="product">Ops Console</span></span>
+        </a>
+        <div class="actions">
+          <nav aria-label="Page sections">
+            <ul class="links">
+              <li><a href="#overview">Overview</a></li>
+              <li><a href="#capabilities">Capabilities</a></li>
+              <li><a href="#how-it-works">How it works</a></li>
+            </ul>
+          </nav>
+          <a class="cta" href="/dashboard">Open dashboard</a>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <section id="overview" class="hero" aria-labelledby="overview-title">
+        <div class="container">
+          <p class="eyebrow">Payments operations</p>
+          <h1 id="overview-title" class="title">
+            Every payment event, from provider webhook to ledger posting.
+          </h1>
+          <p class="lead">
+            The Ops Console is where operations staff follow money through PayOps: the webhooks
+            payment providers send, the double-entry ledger they produce, and the failures that need
+            a person. Look up an event, see its postings, and fix what went wrong, safely.
+          </p>
+          <ul class="facts" aria-label="At a glance">
+            <li><strong>Signed</strong> provider webhooks</li>
+            <li><strong>Double-entry</strong> ledger</li>
+            <li><strong>Idempotent</strong> replays</li>
+          </ul>
+        </div>
+      </section>
+
+      <section id="capabilities" class="section" aria-labelledby="capabilities-title">
+        <div class="container">
+          <h2 id="capabilities-title" class="section-title">What you can do</h2>
+          <p class="section-lead">
+            One place for the work that keeps payments correct. Screens for each arrive in the
+            coming releases.
+          </p>
+          <ul class="cards">
+            <li class="card">
+              <span class="card-icon">
+                <svg
+                  width="1em"
+                  height="1em"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                  focusable="false"
+                >
+                  <path d="M3 13h5l1.5 3h5L16 13h5M5 5h14l2 8v6H3v-6l2-8z" />
+                </svg>
+              </span>
+              <h3 class="card-title">Webhook events</h3>
+              <p>
+                Every payment-provider webhook the platform received: its signature check, whether
+                it was a duplicate, and where it is in processing.
+              </p>
+            </li>
+            <li class="card">
+              <span class="card-icon">
+                <svg
+                  width="1em"
+                  height="1em"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                  focusable="false"
+                >
+                  <path d="M4 12a8 8 0 1 0 2.3-5.6M4 4v4.5h4.5" />
+                </svg>
+              </span>
+              <h3 class="card-title">Replay</h3>
+              <p>
+                Send a stored event through the pipeline again after a fix. Processing is
+                idempotent, so a replay never posts money twice.
+              </p>
+            </li>
+            <li class="card">
+              <span class="card-icon">
+                <svg
+                  width="1em"
+                  height="1em"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                  focusable="false"
+                >
+                  <path d="M5 4h11l3 3v13H5zM9 9h6M9 13h6M9 17h4" />
+                </svg>
+              </span>
+              <h3 class="card-title">Ledger and balances</h3>
+              <p>
+                Double-entry ledger transactions and merchant balances derived from their postings,
+                never edited by hand.
+              </p>
+            </li>
+            <li class="card">
+              <span class="card-icon">
+                <svg
+                  width="1em"
+                  height="1em"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                  focusable="false"
+                >
+                  <path d="M12 4l9 16H3l9-16zM12 10v4M12 17.5v.5" />
+                </svg>
+              </span>
+              <h3 class="card-title">Dead letters</h3>
+              <p>
+                Messages that failed after every retry, with the reason. Fix the cause, then requeue
+                them.
+              </p>
+            </li>
+            <li class="card">
+              <span class="card-icon">
+                <svg
+                  width="1em"
+                  height="1em"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                  focusable="false"
+                >
+                  <path
+                    d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5L18 18M18 6l-2.5 2.5M8.5 15.5L6 18"
+                  />
+                </svg>
+              </span>
+              <h3 class="card-title">AI Copilot <span class="planned">Planned</span></h3>
+              <p>
+                Ask policy questions with cited answers, investigate failures, and approve its
+                suggested actions before anything runs.
+              </p>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <section id="how-it-works" class="section muted" aria-labelledby="how-it-works-title">
+        <div class="container">
+          <h2 id="how-it-works-title" class="section-title">How money moves</h2>
+          <ol class="flow">
+            <li class="step">
+              <span class="step-number" aria-hidden="true">1</span>
+              <h3 class="step-title">Provider sends a webhook</h3>
+              <p>A payment provider reports a purchase, refund or authorization.</p>
+            </li>
+            <li class="step">
+              <span class="step-number" aria-hidden="true">2</span>
+              <h3 class="step-title">Webhook API verifies it</h3>
+              <p>
+                Checks the HMAC signature, stores the raw event once per provider and event id, and
+                publishes it.
+              </p>
+            </li>
+            <li class="step">
+              <span class="step-number" aria-hidden="true">3</span>
+              <h3 class="step-title">Ledger worker posts it</h3>
+              <p>
+                Consumes the event from RabbitMQ and records balanced double-entry postings,
+                retrying or dead-lettering on failure.
+              </p>
+            </li>
+            <li class="step">
+              <span class="step-number" aria-hidden="true">4</span>
+              <h3 class="step-title">You see it here</h3>
+              <p>Follow the event, the money movement and any failure in one place.</p>
+            </li>
+          </ol>
+
+          <h3 class="principles-title">Rules the platform never breaks</h3>
+          <dl class="principles">
+            <div class="principle">
+              <dt>Money in minor units</dt>
+              <dd>
+                Amounts are integers (cents, halalas) with an explicit currency. No floating point.
+              </dd>
+            </div>
+            <div class="principle">
+              <dt>Append-only ledger</dt>
+              <dd>
+                Postings are never updated or deleted, and every transaction's postings sum to zero.
+              </dd>
+            </div>
+            <div class="principle">
+              <dt>At-least-once, processed once</dt>
+              <dd>
+                Duplicate deliveries are detected by provider and event id, so retries are safe.
+              </dd>
+            </div>
+          </dl>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="site-footer-inner">
+        <p>
+          <strong class="site-footer-name">PayOps Platform</strong> · a simulated
+          payments-operations platform.
+        </p>
+        <p class="notice">Synthetic data only: no real customers, cards or accounts.</p>
+        <p class="copyright">© <span id="copyright-year">2026</span> PayOps</p>
+      </div>
+    </footer>
   </body>
 </html>
