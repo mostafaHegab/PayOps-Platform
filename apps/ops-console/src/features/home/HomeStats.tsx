@@ -1,0 +1,91 @@
+import { useState, type ReactNode } from 'react';
+import { Link } from 'react-router';
+import { Icon } from '../../components/ui/Icon';
+import { StatCards } from '../../components/ui/StatCards';
+import { datePresets, toTimes, type DateRange } from '../../lib/dateRange';
+import { DeadLettersStats } from '../dead-letters/DeadLettersStats';
+import { LedgerTransactionsStats } from '../ledger-accounts/LedgerTransactionsStats';
+import { MerchantsStats } from '../ledger-accounts/MerchantsStats';
+import { WebhookEventsStats } from '../webhook-events/WebhookEventsStats';
+import styles from './HomePage.module.css';
+import { LedgerRates, PaymentSuccessRate } from './rates';
+
+// Balances and dead letters are about now, so they ignore the chosen dates. Outside the
+// component: a new object on every render would make the cards load again and again.
+const noFilters = {};
+
+/**
+ * Every statistic on the home page. The cards are the ones of the other pages, so the numbers
+ * are the same. Each block sends its own request: when one service is down, the other's
+ * numbers still show. The page gives it a new `key` for new dates.
+ */
+export function HomeStats({ initialRange }: { initialRange: DateRange }) {
+  // Kept in state, for the same reason as noFilters.
+  const [{ webhookFilters, ledgerFilters }] = useState(() => {
+    const { from, to } = toTimes(initialRange);
+    return {
+      webhookFilters: { receivedFrom: from, receivedTo: to },
+      ledgerFilters: { createdFrom: from, createdTo: to },
+    };
+  });
+
+  const { preset, from, to } = initialRange;
+  const dates = preset === 'custom' ? `${from} – ${to}` : datePresets[preset];
+  // The linked page opens on the same dates.
+  const search = `?${new URLSearchParams(
+    preset === 'custom' ? { range: preset, from, to } : { range: preset },
+  ).toString()}`;
+
+  return (
+    <>
+      <Section title="Key Rates" note={dates}>
+        <StatCards>
+          <PaymentSuccessRate filters={webhookFilters} />
+          <LedgerRates filters={ledgerFilters} />
+        </StatCards>
+      </Section>
+
+      <Section title="Webhook Events" note={dates} to={`/webhook-events${search}`}>
+        <WebhookEventsStats filters={webhookFilters} />
+      </Section>
+
+      <Section title="Transactions" note={dates} to={`/ledger-accounts/transactions${search}`}>
+        <LedgerTransactionsStats initialFilters={ledgerFilters} />
+      </Section>
+
+      <Section title="Merchants" note="Current balances" to="/ledger-accounts/merchants">
+        <MerchantsStats filters={noFilters} />
+      </Section>
+
+      <Section title="Dead Letter" note="All time" to="/ledger-accounts/dead-letter">
+        <DeadLettersStats filters={noFilters} />
+      </Section>
+    </>
+  );
+}
+
+interface SectionProps {
+  title: string;
+  /** What the numbers cover. */
+  note: string;
+  /** The page with the details. */
+  to?: string;
+  children: ReactNode;
+}
+
+function Section({ title, note, to, children }: SectionProps) {
+  return (
+    <section className={styles.section}>
+      <div className={styles.heading}>
+        <h2>{title}</h2>
+        <span>{note}</span>
+        {to && (
+          <Link className={styles.link} to={to} aria-label={`View ${title}`}>
+            View all <Icon name="arrow" size={16} />
+          </Link>
+        )}
+      </div>
+      {children}
+    </section>
+  );
+}

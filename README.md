@@ -61,13 +61,21 @@ copy the connection block from `.env.example`.
 The ops console is two pages: a static landing page at `/` (`index.html` and `landing/`, plain
 HTML, CSS and JS) and the React app at `/dashboard` (`dashboard/index.html` and `src/`), which uses
 React Router for its pages. Both have a light/dark switch; the choice is saved in the browser and
-shared between them (`public/theme.js`). `/dashboard` links to the webhook events and the ledger. Requests go
+shared between them (`public/theme.js`). Requests go
 through one axios instance (`src/lib/api.ts`) with a 22 s timeout; there is no caching, no
 automatic retries and no authentication yet.
 
 The list pages have the same toolbar at the top right: a date range (ready-made ones such as
 Today and Last 7 days, or two dates), a **Filters** menu and **Refresh**. The choices are kept in
 the URL (`?range=7d&status=failed`). IDs match exactly, and days are in the browser's time zone.
+
+`/dashboard` is the home page: the statistics of both services, each linked to its page.
+
+- It opens on the last 7 days. Merchant balances and dead letters ignore the dates: they are about
+  now.
+- The success rate is succeeded events out of finished ones (succeeded or failed). The refund and
+  chargeback rates count transactions per payment taken (a purchase or a capture), not money.
+- Each block loads separately, so one service being down doesn't hide the other's numbers.
 
 `/dashboard/webhook-events` lists the stored webhook events, newest first:
 

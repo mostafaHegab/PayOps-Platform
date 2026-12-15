@@ -1,53 +1,29 @@
-import { Link } from 'react-router';
-import { Icon, type IconName } from '../../components/ui/Icon';
+import { DateRangePicker } from '../../components/filters/DateRangePicker';
+import { Button } from '../../components/ui/Button';
+import { PageHeader } from '../../components/ui/PageHeader';
+import { readDateRange } from '../../lib/dateRange';
+import { useUrlFilters } from '../../lib/useUrlFilters';
 import styles from './HomePage.module.css';
+import { HomeStats } from './HomeStats';
 
-interface Section {
-  to: string;
-  icon: IconName;
-  title: string;
-  description: string;
-}
-
-const sections: Section[] = [
-  {
-    to: '/webhook-events',
-    icon: 'inbox',
-    title: 'Webhook Events',
-    description: 'Find the events payment providers sent, see their details and replay them.',
-  },
-  {
-    to: '/ledger-accounts/merchants',
-    icon: 'ledger',
-    title: 'Ledger Accounts',
-    description: 'Merchant balances and the double-entry postings behind them.',
-  },
-];
-
-/** The dashboard's home page, at /dashboard: a welcome and a way into each section. */
+/** The dashboard's home page, at /dashboard: the statistics of both services. */
 export function HomePage() {
+  const { params, key, update } = useUrlFilters();
+  const range = readDateRange(params, '7d');
+
   return (
     <>
       <section className={styles.welcome}>
-        <h1>Welcome to PayOps</h1>
-        <p>Follow every payment event, from the provider's webhook to the ledger.</p>
+        <PageHeader
+          title="Welcome to PayOps"
+          description="Follow every payment event, from the provider's webhook to the ledger."
+        >
+          <DateRangePicker value={range} onChange={update} />
+          <Button onClick={() => update({})}>Refresh</Button>
+        </PageHeader>
       </section>
-      <div className={styles.cards}>
-        {sections.map((section) => (
-          <Link key={section.to} className={styles.card} to={section.to}>
-            <span className={styles.icon}>
-              <Icon name={section.icon} size={24} />
-            </span>
-            <span>
-              <strong className={styles.title}>{section.title}</strong>
-              {section.description}
-            </span>
-            <span className={styles.arrow}>
-              <Icon name="arrow" />
-            </span>
-          </Link>
-        ))}
-      </div>
+
+      <HomeStats key={key} initialRange={range} />
     </>
   );
 }
