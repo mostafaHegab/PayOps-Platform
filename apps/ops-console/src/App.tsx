@@ -1,8 +1,26 @@
+import { BrowserRouter, Route, Routes } from 'react-router';
 import { DashboardLayout } from './components/layout';
+import { HomePage } from './features/home/HomePage';
+import { LedgerAccountsPage } from './features/ledger-accounts/LedgerAccountsPage';
+import { WebhookEventsPage } from './features/webhook-events/WebhookEventsPage';
 
 /**
- * The dashboard app. No router yet: it always shows the home page, which is empty for now.
+ * The dashboard app: its routes, all shown inside the dashboard layout.
  */
 export default function App() {
-  return <DashboardLayout />;
+  return (
+    // The app is served under /dashboard (the landing page is at /), so every route and link
+    // below is relative to that.
+    <BrowserRouter basename="/dashboard">
+      <Routes>
+        {/* No path: it only wraps the pages, which render in its <Outlet />. */}
+        <Route element={<DashboardLayout />}>
+          <Route index element={<HomePage />} />
+          <Route path="webhook-events" element={<WebhookEventsPage />} />
+          <Route path="ledger-accounts" element={<LedgerAccountsPage />} />
+          <Route path="*" element={<h1>Page not found</h1>} />
+        </Route>
+      </Routes>
+    </BrowserRouter>
+  );
 }

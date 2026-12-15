@@ -1,23 +1,25 @@
+import { NavLink } from 'react-router';
 import styles from './Sidebar.module.css';
 
-// Placeholders: the links go nowhere ("#") until the pages and a router exist. Home is the
-// page that is always shown, so it is the one marked as current.
+// Paths are relative to the router's basename, /dashboard (App.tsx).
 const links = [
-  { label: 'Home', href: '#', current: true },
-  { label: 'Webhook events', href: '#', current: false },
-  { label: 'Ledger accounts', href: '#', current: false },
+  { label: 'Home', to: '/' },
+  { label: 'Webhook events', to: '/webhook-events' },
+  { label: 'Ledger accounts', to: '/ledger-accounts' },
 ];
 
 interface SidebarProps {
   id: string;
   open: boolean;
+  /** Called when a link is clicked. */
+  onNavigate: () => void;
 }
 
 /**
  * The dashboard's main navigation. It stays in the page when closed, so that CSS can animate
  * it both ways (Sidebar.module.css).
  */
-export function Sidebar({ id, open }: SidebarProps) {
+export function Sidebar({ id, open, onNavigate }: SidebarProps) {
   return (
     <nav
       id={id}
@@ -26,14 +28,12 @@ export function Sidebar({ id, open }: SidebarProps) {
     >
       <ul className={styles.links}>
         {links.map((link) => (
-          <li key={link.label}>
-            <a
-              className={styles.link}
-              href={link.href}
-              aria-current={link.current ? 'page' : undefined}
-            >
+          <li key={link.to}>
+            {/* NavLink sets aria-current="page" on the current page's link, which the CSS
+                highlights. */}
+            <NavLink className={styles.link} to={link.to} onClick={onNavigate}>
               {link.label}
-            </a>
+            </NavLink>
           </li>
         ))}
       </ul>
