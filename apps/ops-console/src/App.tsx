@@ -1,6 +1,7 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
 import { DashboardLayout } from './components/layout';
 import { DeadLetterPage } from './features/dead-letters/DeadLetterPage';
+import { DeadLettersPage } from './features/dead-letters/DeadLettersPage';
 import { HomePage } from './features/home/HomePage';
 import { LedgerTransactionPage } from './features/ledger-accounts/LedgerTransactionPage';
 import { LedgerTransactionsPage } from './features/ledger-accounts/LedgerTransactionsPage';
@@ -31,7 +32,8 @@ export default function App() {
           <Route path="ledger-accounts/merchants" element={<MerchantsPage />} />
           <Route path="ledger-accounts/merchants/:merchantId" element={<MerchantPage />} />
           <Route path="ledger-accounts/transactions" element={<LedgerTransactionsPage />} />
-          <Route path="ledger-accounts/dead-letter" element={<DeadLetterPage />} />
+          <Route path="ledger-accounts/dead-letter" element={<DeadLettersPage />} />
+          <Route path="ledger-accounts/dead-letter/:id" element={<DeadLetterPage />} />
           <Route path="ledger-accounts/transactions/:id" element={<LedgerTransactionPage />} />
           <Route path="*" element={<h1>Page not found</h1>} />
         </Route>

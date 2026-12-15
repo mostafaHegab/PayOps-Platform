@@ -94,10 +94,26 @@
   border-top: 1px solid var(--color-border);
 }
 
+.field dt {
+  flex-shrink: 0; /* a long value wraps, not the label */
+}
+
 .field dd {
   margin: 0;
   color: var(--color-heading);
   font-weight: 500;
   text-align: right;
+  overflow-wrap: anywhere;
+}
+
+/* JSON or other raw text, in a <pre>. */
+.code {
+  margin: 0;
+  padding: 14px 16px;
+  border-radius: var(--radius-small);
+  background: var(--color-bg);
+  color: var(--color-heading);
+  font-size: 13px;
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

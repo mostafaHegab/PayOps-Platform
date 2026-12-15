@@ -93,7 +93,7 @@ export function WebhookEventPage() {
 
             <Card icon="code" title="Metadata" wide>
               {event.metadata ? (
-                <pre className={styles.metadata}>{JSON.stringify(event.metadata, null, 2)}</pre>
+                <pre className={cardStyles.code}>{JSON.stringify(event.metadata, null, 2)}</pre>
               ) : (
                 <p>None sent.</p>
               )}

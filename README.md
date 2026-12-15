@@ -65,7 +65,7 @@ shared between them (`public/theme.js`). `/dashboard` links to the webhook event
 through one axios instance (`src/lib/api.ts`) with a 22 s timeout; there is no caching, no
 automatic retries and no authentication yet.
 
-Both list pages have the same toolbar at the top right: a date range (ready-made ones such as
+The list pages have the same toolbar at the top right: a date range (ready-made ones such as
 Today and Last 7 days, or two dates), a **Filters** menu and **Refresh**. The choices are kept in
 the URL (`?range=7d&status=failed`). IDs match exactly, and days are in the browser's time zone.
 
@@ -90,9 +90,13 @@ The sidebar's **Ledger Accounts** group has three pages:
   operation and currency. It opens on today. Cards count the matching transactions and give the
   amount of each operation per currency. A row opens the transaction's page (`/transactions/:id`) with what it did
   to each account (its postings) and a check that debits equal credits.
-- **Dead Letter** (`/dead-letter`) is empty (planned).
+- **Dead Letter** (`/dead-letter`) lists the messages the ledger worker gave up on, newest first,
+  with a date range and filters on message ID and status. It opens on all time, so an old message
+  still waiting isn't missed. Cards count the matching messages: total, pending and requeued. A row
+  opens the message's page (`/dead-letter/:id`) with its last error, body and headers, and a
+  **Requeue** button that sends a pending message back to its queue, after a confirmation.
 
-These pages are read-only. `/dashboard/ledger-accounts` itself redirects to Merchants.
+`/dashboard/ledger-accounts` itself redirects to Merchants.
 
 `pnpm dev ops-console` forwards `/api/webhook-events`, `/api/ledger` and `/api/dead-letters` to the
 services on ports 3000 and 3001 (`vite.config.ts`; override with `WEBHOOK_API_URL` and
@@ -748,11 +752,11 @@ yet**, like webhook-api's.
 | `GET /ledger/accounts/stats`                 | Accounts, merchants and net balance per type and currency, for the same filters |
 | `GET /ledger/merchants/:merchantId/balances` | Each account's balance: `SUM` of its postings, computed per request             |
 | `GET /dead-letters`                          | Dead letters, newest first, cursor-paginated, without body and headers          |
+| `GET /dead-letters/stats`                    | `{"total","pending","requeued"}`, for the same filters                          |
 | `GET /dead-letters/:id`                      | One dead letter with its body and headers                                       |
 | `POST /dead-letters/:id/requeue`             | Sends it back to its queue: `202`; `409` already requeued; `422` body not JSON  |
 
 - **Transaction filters:** `merchantId`, `provider`, `eventId`, `providerTransactionId`,
-| `GET /dead-letters/stats`                    | `{"total","pending","requeued"}`, for the same filters                          |
   `operation`, `currency`, `createdFrom` (inclusive), `createdTo` (exclusive); `limit` 1 to 100.
 - **Account filters:** `merchantId`, `type` (`provider_clearing` or `merchant_payable`),
   `currency` (`USD`, `GBP`, `EUR` or `EGP`), `createdFrom` (inclusive) and `createdTo` (exclusive), on when the

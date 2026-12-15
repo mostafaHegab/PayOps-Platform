@@ -1,0 +1,26 @@
+.footer {
+  margin-top: 12px;
+}
+
+/* The table's last error: one line, cut off with "…". The details page shows all of it. */
+.error {
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The message's status sets the colour of the details page's top card. */
+.pending {
+  --tone: var(--color-warning);
+}
+
+.requeued {
+  --tone: var(--color-accent);
+}
+
+/* Smaller than an amount: a message ID is long. */
+.heading {
+  margin: 10px 0 8px;
+  font-size: 1.4rem;
+  overflow-wrap: anywhere;
+}

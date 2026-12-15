@@ -10,14 +10,3 @@
 .failed {
   --tone: var(--color-danger);
 }
-
-.metadata {
-  margin: 0;
-  padding: 14px 16px;
-  border-radius: var(--radius-small);
-  background: var(--color-bg);
-  color: var(--color-heading);
-  font-size: 13px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
