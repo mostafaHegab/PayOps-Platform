@@ -1,0 +1,67 @@
+.sidebar {
+  --sidebar-width: 240px;
+  position: sticky;
+  top: var(--header-height);
+  flex: none;
+  width: var(--sidebar-width);
+  height: calc(100vh - var(--header-height));
+  padding: 16px 12px;
+  overflow-y: auto;
+  border-right: 1px solid var(--color-border);
+  background: var(--color-surface);
+  /* visibility is in the list so the sidebar stays visible until it has finished sliding out. */
+  transition:
+    margin-left 200ms ease,
+    visibility 200ms;
+}
+
+/* Slides out to the left, and the page content widens with it. visibility: hidden also takes
+   the links out of the keyboard tab order, which moving them off-screen alone would not. */
+.closed {
+  margin-left: calc(-1 * var(--sidebar-width));
+  visibility: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar {
+    transition: none;
+  }
+}
+
+.links {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.link {
+  display: block;
+  padding: 8px 12px;
+  border-radius: var(--radius-small);
+  color: var(--color-text);
+  font-size: 15px;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.link:hover {
+  background: var(--color-surface-muted);
+  color: var(--color-heading);
+}
+
+.link[aria-current='page'] {
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+}
+
+/* Phones: the sidebar lies over the page instead of squeezing it. */
+@media (max-width: 720px) {
+  .sidebar {
+    position: fixed;
+    left: 0;
+    z-index: 5;
+    box-shadow: var(--shadow);
+  }
+}

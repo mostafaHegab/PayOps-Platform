@@ -15,7 +15,7 @@ It is a learning project, built in phases over a 32-week roadmap. All data is sy
 | ---------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------- |
 | Webhook API (NestJS)         | `services/webhook-api/`   | Signed ingestion, deduplicated storage, RabbitMQ publishing; ops endpoints (list, create, replay) |
 | Ledger worker (NestJS)       | `services/ledger-worker/` | Double-entry postings, retry queue, DLQ; ops endpoints (transactions, balances, dead letters)     |
-| Ops console (React)          | `apps/ops-console/`       | Static landing page (`/`), starter React app (`/dashboard`), nginx; screens planned (Phase 2)     |
+| Ops console (React)          | `apps/ops-console/`       | Static landing page (`/`), React app layout (`/dashboard`), nginx; screens planned (Phase 2)      |
 | AI Copilot (Python, FastAPI) | `services/ai-copilot/`    | Planned (Phase 3)                                                                                 |
 | Wallet service (NestJS)      | `services/wallet/`        | Planned (Phase 4)                                                                                 |
 
@@ -59,8 +59,9 @@ copy the connection block from `.env.example`.
 | Ops console   | `http://localhost:5173` (`pnpm dev ops-console`)  |
 
 The ops console is two pages: a static landing page at `/` (`index.html` and `landing/`, plain
-HTML, CSS and JS) and the React app at `/dashboard` (`dashboard/index.html` and `src/`), which is
-still the Vite starter page. The landing page's **Open dashboard** button links to it.
+HTML, CSS and JS) and the React app at `/dashboard` (`dashboard/index.html` and `src/`), which has
+only its layout so far (header, sidebar, empty home page; the sidebar links are placeholders).
+The landing page's **Open dashboard** button links to it.
 
 `pnpm dev ops-console` forwards `/api/webhook-events`, `/api/ledger` and `/api/dead-letters` to the
 services on ports 3000 and 3001 (`vite.config.ts`; override with `WEBHOOK_API_URL` and
