@@ -18,6 +18,7 @@ import {
   RabbitmqService,
   WEBHOOK_EVENTS_EXCHANGE,
   type WebhookEventMessage,
+  encodeCursor,
   getRepositoryToken,
   webhookMessageId,
   webhookRoutingKey,
@@ -363,6 +364,91 @@ describe('ledger-worker (integration)', () => {
           postingCount: 2,
         }),
       ]);
+    });
+
+    it('lists one row per merchant: balances, filters, paging and statistics', async () => {
+      interface Page {
+        items: {
+          merchantId: string;
+          accounts: { type: string; currency: string; balanceMinor: number }[];
+        }[];
+        nextCursor: string | null;
+      }
+      const get = <T>(path: string, params: Record<string, string>) =>
+        getJson<T>(`/ledger/${path}?${new URLSearchParams(params).toString()}`);
+
+      const merchantId = `mrc_${RUN}_m1`;
+      await record(newEvent({ merchantId, amountMinor: 10000 }));
+      await record(newEvent({ merchantId, operation: 'refund', amountMinor: 2500 }));
+      await record(newEvent({ merchantId, amountMinor: 700, currency: 'EUR' }));
+      const totals = [
+        { type: 'merchant_payable', currency: 'EUR', balanceMinor: -700 },
+        { type: 'provider_clearing', currency: 'EUR', balanceMinor: 700 },
+        { type: 'merchant_payable', currency: 'USD', balanceMinor: -7500 },
+        { type: 'provider_clearing', currency: 'USD', balanceMinor: 7500 },
+      ];
+
+      // Four accounts, one row.
+      const { body } = await get<Page>('merchants', { merchantId });
+      expect(body.nextCursor).toBeNull();
+      expect(body.items).toHaveLength(1);
+      expect(body.items[0]?.accounts).toMatchObject(totals); // ids and posting counts aside
+      expect((await get<unknown>('accounts/stats', { merchantId })).body).toEqual({
+        accounts: 4,
+        merchants: 1,
+        totals,
+      });
+
+      // Only the matching accounts, in the row and in the statistics.
+      const filters = { merchantId, type: 'merchant_payable', currency: 'USD' };
+      const filtered = (await get<Page>('merchants', filters)).body.items;
+      expect(filtered.map((m) => m.accounts)).toEqual([[expect.objectContaining(totals[2])]]);
+      expect((await get<unknown>('accounts/stats', filters)).body).toEqual({
+        accounts: 1,
+        merchants: 1,
+        totals: [totals[2]],
+      });
+      expect((await get<Page>('merchants', { merchantId, currency: 'EGP' })).body.items).toEqual(
+        [],
+      );
+
+      // The transaction list has the currency filter too.
+      const inEuros = await get<{ items: unknown[] }>('transactions', {
+        merchantId,
+        currency: 'EUR',
+      });
+      expect(inEuros.body.items).toEqual([
+        expect.objectContaining({ merchantId, currency: 'EUR', amountMinor: 700 }),
+      ]);
+
+      // Two more merchants. The list can't be filtered by this run, only by creation time, so
+      // page through everything since this merchant and look at our own.
+      await record(newEvent({ merchantId: `mrc_${RUN}_m2` }));
+      await record(newEvent({ merchantId: `mrc_${RUN}_m3` }));
+      const [first] = await query<{ from: Date }[]>(
+        'SELECT MIN(created_at) AS "from" FROM ledger_accounts WHERE merchant_id = $1',
+        [merchantId],
+      );
+      const createdFrom = first?.from.toISOString() ?? '';
+      const seen: string[] = [];
+      let cursor: string | null = null;
+      do {
+        const page: { body: Page } = await get<Page>('merchants', {
+          createdFrom,
+          limit: '1',
+          ...(cursor ? { cursor } : {}),
+        });
+        seen.push(...page.body.items.map((m) => m.merchantId));
+        cursor = page.body.nextCursor;
+      } while (cursor !== null && seen.length < 50);
+      expect(seen.filter((id) => id.startsWith(`mrc_${RUN}_m`))).toEqual([
+        merchantId,
+        `mrc_${RUN}_m2`,
+        `mrc_${RUN}_m3`,
+      ]);
+
+      const unknown = { cursor: encodeCursor(randomUUID()) };
+      expect((await get<Page>('merchants', unknown)).status).toBe(400);
     });
 
     it('returns no accounts for an unknown merchant', async () => {

@@ -1,17 +1,22 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository, decodeCursor, encodeCursor } from '@payops/common';
-import type { Repository } from 'typeorm';
+import type { Repository, SelectQueryBuilder } from 'typeorm';
 import {
   type AccountBalanceDto,
   DEFAULT_PAGE_SIZE,
+  type LedgerAccountFiltersDto,
+  type LedgerAccountStatsDto,
+  type LedgerMerchantDto,
   type LedgerPostingDto,
   type LedgerTransactionDetailDto,
   type LedgerTransactionSummaryDto,
+  type ListLedgerMerchantsQueryDto,
+  type ListLedgerMerchantsResponseDto,
   type ListLedgerTransactionsQueryDto,
   type ListLedgerTransactionsResponseDto,
   type MerchantBalancesDto,
 } from './dto';
-import { LedgerPostingEntity, LedgerTransactionEntity } from './entities';
+import { LedgerAccountEntity, LedgerPostingEntity, LedgerTransactionEntity } from './entities';
 import type { LedgerAccountType } from './enums';
 
 /** Raw row of the balances query (column aliases). SUM/COUNT come back as strings. */
@@ -32,12 +37,15 @@ export class LedgerQueriesService {
   /**
    * @param transactions Repository for ledger_transactions.
    * @param postings Repository for ledger_postings.
+   * @param accounts Repository for ledger_accounts.
    */
   constructor(
     @InjectRepository(LedgerTransactionEntity)
     private readonly transactions: Repository<LedgerTransactionEntity>,
     @InjectRepository(LedgerPostingEntity)
     private readonly postings: Repository<LedgerPostingEntity>,
+    @InjectRepository(LedgerAccountEntity)
+    private readonly accounts: Repository<LedgerAccountEntity>,
   ) {}
 
   /**
@@ -77,6 +85,9 @@ export class LedgerQueriesService {
     }
     if (query.operation !== undefined) {
       qb.andWhere('t.operation = :operation', { operation: query.operation });
+    }
+    if (query.currency !== undefined) {
+      qb.andWhere('t.currency = :currency', { currency: query.currency });
     }
     if (query.createdFrom !== undefined) {
       qb.andWhere('t.createdAt >= :createdFrom', { createdFrom: new Date(query.createdFrom) });
@@ -137,6 +148,145 @@ export class LedgerQueriesService {
         accountType: p.account!.type,
         amountMinor: p.amountMinor,
         currency: p.currency,
+      })),
+    };
+  }
+
+  /**
+   * Lists merchants with their accounts and balances, one page of merchants at a time.
+   *
+   * Two queries. The first finds the page's merchants, in merchant_id order: the unique
+   * (merchant_id, type, currency) index serves both that order and "after the cursor". The
+   * second sums the postings of those merchants' accounts only, not of the whole ledger.
+   *
+   * The cursor is the id of one of the last merchant's accounts, not the merchant id itself:
+   * the shared cursor helpers carry a UUID.
+   *
+   * @param query Validated filters, page size (in merchants) and cursor.
+   * @returns The page and the cursor for the next one (null on the last page).
+   * @throws BadRequestException when the cursor is malformed or points at no account.
+   * @throws Error when a balance exceeds Number.MAX_SAFE_INTEGER (it would lose precision).
+   */
+  async listMerchants(query: ListLedgerMerchantsQueryDto): Promise<ListLedgerMerchantsResponseDto> {
+    const limit = query.limit ?? DEFAULT_PAGE_SIZE;
+
+    const merchantsQuery = this.accounts
+      .createQueryBuilder('a')
+      .select('a.merchantId', 'merchantId')
+      .groupBy('a.merchantId')
+      .orderBy('a.merchantId')
+      .limit(limit + 1);
+    applyAccountFilters(merchantsQuery, query);
+    if (query.cursor !== undefined) {
+      const last = await this.accounts.findOneBy({ id: decodeCursor(query.cursor) });
+      if (!last) {
+        throw new BadRequestException('Invalid cursor');
+      }
+      merchantsQuery.andWhere('a.merchantId > :after', { after: last.merchantId });
+    }
+    const found = await merchantsQuery.getRawMany<{ merchantId: string }>();
+    const hasMore = found.length > limit;
+    const merchantIds = found.slice(0, limit).map((row) => row.merchantId);
+    if (merchantIds.length === 0) {
+      return { items: [], nextCursor: null };
+    }
+
+    const accountsQuery = this.accounts
+      .createQueryBuilder('a')
+      .select('a.id', 'accountId')
+      .addSelect('a.merchantId', 'merchantId')
+      .addSelect('a.type', 'type')
+      .addSelect('a.currency', 'currency')
+      .addSelect('a.createdAt', 'createdAt')
+      .addSelect('COALESCE(SUM(p.amountMinor), 0)', 'balance')
+      .addSelect('COUNT(p.id)', 'postings')
+      // LEFT JOIN: an account without postings is still listed, with 0.
+      .leftJoin(LedgerPostingEntity, 'p', 'p.accountId = a.id AND p.merchantId = a.merchantId')
+      .where('a.merchantId IN (:...merchantIds)', { merchantIds })
+      .groupBy('a.id')
+      .orderBy('a.merchantId')
+      .addOrderBy('a.currency')
+      .addOrderBy('a.type');
+    applyAccountFilters(accountsQuery, query);
+    const rows = await accountsQuery.getRawMany<{
+      accountId: string;
+      merchantId: string;
+      type: LedgerAccountType;
+      currency: string;
+      createdAt: Date;
+      balance: string; // pg returns SUM and COUNT as strings
+      postings: string;
+    }>();
+
+    // The rows are sorted by merchant, and a Map keeps insertion order.
+    const merchants = new Map<string, LedgerMerchantDto>();
+    for (const row of rows) {
+      const merchant = merchants.get(row.merchantId) ?? {
+        merchantId: row.merchantId,
+        createdAt: row.createdAt,
+        accounts: [],
+      };
+      if (row.createdAt < merchant.createdAt) {
+        merchant.createdAt = row.createdAt;
+      }
+      merchant.accounts.push({
+        accountId: row.accountId,
+        type: row.type,
+        currency: row.currency,
+        balanceMinor: toSafeInteger(row.balance),
+        postingCount: toSafeInteger(row.postings),
+      });
+      merchants.set(row.merchantId, merchant);
+    }
+
+    const lastAccount = rows.at(-1);
+    return {
+      items: [...merchants.values()],
+      nextCursor: hasMore && lastAccount ? encodeCursor(lastAccount.accountId) : null,
+    };
+  }
+
+  /**
+   * Counts the accounts matching the filters and sums their balances per type and currency.
+   * Summing reads every posting of those accounts, so its cost grows with the ledger; the
+   * console requests it apart from the list for that reason.
+   *
+   * @param filters Validated filters, the same as the list's.
+   * @returns The counts, and one total per type and currency.
+   * @throws Error when a total exceeds Number.MAX_SAFE_INTEGER (it would lose precision).
+   */
+  async accountStats(filters: LedgerAccountFiltersDto): Promise<LedgerAccountStatsDto> {
+    const countQuery = this.accounts
+      .createQueryBuilder('a')
+      .select('COUNT(*)', 'accounts')
+      .addSelect('COUNT(DISTINCT a.merchantId)', 'merchants');
+    applyAccountFilters(countQuery, filters);
+
+    const totalsQuery = this.accounts
+      .createQueryBuilder('a')
+      .select('a.type', 'type')
+      .addSelect('a.currency', 'currency')
+      .addSelect('COALESCE(SUM(p.amountMinor), 0)', 'balance')
+      // LEFT JOIN: an account without postings still counts, as 0.
+      .leftJoin(LedgerPostingEntity, 'p', 'p.accountId = a.id AND p.merchantId = a.merchantId')
+      .groupBy('a.type')
+      .addGroupBy('a.currency')
+      .orderBy('a.currency')
+      .addOrderBy('a.type');
+    applyAccountFilters(totalsQuery, filters);
+
+    // pg returns COUNT and SUM as strings.
+    const [counts, totals] = await Promise.all([
+      countQuery.getRawOne<{ accounts: string; merchants: string }>(),
+      totalsQuery.getRawMany<{ type: LedgerAccountType; currency: string; balance: string }>(),
+    ]);
+    return {
+      accounts: toSafeInteger(counts?.accounts ?? '0'),
+      merchants: toSafeInteger(counts?.merchants ?? '0'),
+      totals: totals.map(({ type, currency, balance }) => ({
+        type,
+        currency,
+        balanceMinor: toSafeInteger(balance),
       })),
     };
   }
@@ -211,4 +361,32 @@ export function toSafeInteger(value: string): number {
     throw new Error(`integer out of the safe range: ${value.length} digits`);
   }
   return n;
+}
+
+/**
+ * Adds the filters that are set to a query on ledger_accounts, aliased `a`. Shared by the
+ * list and the statistics, so both always describe the same accounts.
+ *
+ * @param qb The query to add WHERE conditions to.
+ * @param filters Validated filters.
+ */
+function applyAccountFilters(
+  qb: SelectQueryBuilder<LedgerAccountEntity>,
+  filters: LedgerAccountFiltersDto,
+): void {
+  if (filters.merchantId !== undefined) {
+    qb.andWhere('a.merchantId = :merchantId', { merchantId: filters.merchantId });
+  }
+  if (filters.type !== undefined) {
+    qb.andWhere('a.type = :type', { type: filters.type });
+  }
+  if (filters.currency !== undefined) {
+    qb.andWhere('a.currency = :currency', { currency: filters.currency });
+  }
+  if (filters.createdFrom !== undefined) {
+    qb.andWhere('a.createdAt >= :createdFrom', { createdFrom: new Date(filters.createdFrom) });
+  }
+  if (filters.createdTo !== undefined) {
+    qb.andWhere('a.createdAt < :createdTo', { createdTo: new Date(filters.createdTo) });
+  }
 }

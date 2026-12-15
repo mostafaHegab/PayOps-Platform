@@ -1,12 +1,18 @@
 import { Controller, Get, Param, ParseUUIDPipe, Query } from '@nestjs/common';
 import {
+  ApiGetLedgerAccountStatsDocs,
   ApiGetLedgerTransactionDocs,
   ApiGetMerchantBalancesDocs,
   ApiLedgerControllerDocs,
+  ApiListLedgerMerchantsDocs,
   ApiListLedgerTransactionsDocs,
 } from './docs';
 import {
+  LedgerAccountFiltersDto,
+  LedgerAccountStatsDto,
   LedgerTransactionDetailDto,
+  ListLedgerMerchantsQueryDto,
+  ListLedgerMerchantsResponseDto,
   ListLedgerTransactionsQueryDto,
   ListLedgerTransactionsResponseDto,
   MerchantBalancesDto,
@@ -32,6 +38,20 @@ export class LedgerController {
   @ApiGetLedgerTransactionDocs()
   get(@Param('id', ParseUUIDPipe) id: string): Promise<LedgerTransactionDetailDto> {
     return this.queries.findById(id);
+  }
+
+  @Get('accounts/stats')
+  @ApiGetLedgerAccountStatsDocs()
+  accountStats(@Query() filters: LedgerAccountFiltersDto): Promise<LedgerAccountStatsDto> {
+    return this.queries.accountStats(filters);
+  }
+
+  @Get('merchants')
+  @ApiListLedgerMerchantsDocs()
+  listMerchants(
+    @Query() query: ListLedgerMerchantsQueryDto,
+  ): Promise<ListLedgerMerchantsResponseDto> {
+    return this.queries.listMerchants(query);
   }
 
   @Get('merchants/:merchantId/balances')

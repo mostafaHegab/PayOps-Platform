@@ -1,11 +1,19 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { MONEY_MOVING_OPERATIONS, type MoneyMovingOperation } from '@payops/common';
 import { Type } from 'class-transformer';
-import { IsIn, IsInt, IsISO8601, IsOptional, IsString, Length, Max, Min } from 'class-validator';
-import { LedgerTransactionSummaryDto } from './common.dto';
-
-export const DEFAULT_PAGE_SIZE = 20;
-export const MAX_PAGE_SIZE = 100;
+import {
+  IsEnum,
+  IsIn,
+  IsInt,
+  IsISO8601,
+  IsOptional,
+  IsString,
+  Length,
+  Max,
+  Min,
+} from 'class-validator';
+import { Currency } from '../enums';
+import { DEFAULT_PAGE_SIZE, LedgerTransactionSummaryDto, MAX_PAGE_SIZE } from './common.dto';
 
 /** Query string of GET /ledger/transactions. Every filter is optional; they combine with AND. */
 export class ListLedgerTransactionsQueryDto {
@@ -53,6 +61,11 @@ export class ListLedgerTransactionsQueryDto {
   @IsOptional()
   @IsIn(MONEY_MOVING_OPERATIONS)
   operation?: MoneyMovingOperation;
+
+  @ApiPropertyOptional({ enum: Currency, enumName: 'Currency' })
+  @IsOptional()
+  @IsEnum(Currency)
+  currency?: Currency;
 
   @ApiPropertyOptional({
     format: 'date-time',

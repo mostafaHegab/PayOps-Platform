@@ -167,6 +167,14 @@
             }
           },
           {
+            "name": "currency",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/Currency"
+            }
+          },
+          {
             "name": "createdFrom",
             "required": false,
             "in": "query",
@@ -242,6 +250,170 @@
           }
         },
         "summary": "Get one ledger transaction with its postings",
+        "tags": [
+          "ledger"
+        ]
+      }
+    },
+    "/ledger/accounts/stats": {
+      "get": {
+        "description": "Takes the same filters as the list, so it describes the same accounts. Sums every posting of those accounts per request. No authentication yet.",
+        "operationId": "LedgerController_accountStats",
+        "parameters": [
+          {
+            "name": "merchantId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "mrc_1001",
+              "type": "string"
+            }
+          },
+          {
+            "name": "type",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/LedgerAccountType"
+            }
+          },
+          {
+            "name": "currency",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/Currency"
+            }
+          },
+          {
+            "name": "createdFrom",
+            "required": false,
+            "in": "query",
+            "description": "Account created at or after this time (inclusive).",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "name": "createdTo",
+            "required": false,
+            "in": "query",
+            "description": "Account created before this time (exclusive).",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LedgerAccountStatsDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid filter."
+          }
+        },
+        "summary": "Count ledger accounts and sum their balances",
+        "tags": [
+          "ledger"
+        ]
+      }
+    },
+    "/ledger/merchants": {
+      "get": {
+        "description": "By merchant id, cursor-paginated: pass `nextCursor` back as `cursor` (with the same filters) until it is null. The filters apply to the accounts: a merchant is listed when at least one matches, with only its matching accounts. `createdFrom` and `createdTo` filter on when the account was created; balances always include every posting. No authentication yet.",
+        "operationId": "LedgerController_listMerchants",
+        "parameters": [
+          {
+            "name": "merchantId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "mrc_1001",
+              "type": "string"
+            }
+          },
+          {
+            "name": "type",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/LedgerAccountType"
+            }
+          },
+          {
+            "name": "currency",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/Currency"
+            }
+          },
+          {
+            "name": "createdFrom",
+            "required": false,
+            "in": "query",
+            "description": "Account created at or after this time (inclusive).",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "name": "createdTo",
+            "required": false,
+            "in": "query",
+            "description": "Account created before this time (exclusive).",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "`nextCursor` from the previous page. Omit for the first page.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListLedgerMerchantsResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid filter, limit or cursor."
+          }
+        },
+        "summary": "List merchants with their ledger accounts and balances",
         "tags": [
           "ledger"
         ]
@@ -529,6 +701,15 @@
           "checks"
         ]
       },
+      "Currency": {
+        "type": "string",
+        "enum": [
+          "USD",
+          "GBP",
+          "EUR",
+          "EGP"
+        ]
+      },
       "LedgerTransactionSummaryDto": {
         "type": "object",
         "properties": {
@@ -737,6 +918,59 @@
           "postings"
         ]
       },
+      "AccountTypeTotalDto": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/LedgerAccountType"
+              }
+            ]
+          },
+          "currency": {
+            "type": "string",
+            "example": "USD"
+          },
+          "balanceMinor": {
+            "type": "number",
+            "description": "Sum of the postings, signed minor units: positive = debit, negative = credit.",
+            "example": -15000
+          }
+        },
+        "required": [
+          "type",
+          "currency",
+          "balanceMinor"
+        ]
+      },
+      "LedgerAccountStatsDto": {
+        "type": "object",
+        "properties": {
+          "accounts": {
+            "type": "number",
+            "description": "Accounts matching the filters.",
+            "example": 40
+          },
+          "merchants": {
+            "type": "number",
+            "description": "Different merchants those accounts belong to.",
+            "example": 18
+          },
+          "totals": {
+            "description": "By currency then type. Never added up across currencies.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountTypeTotalDto"
+            }
+          }
+        },
+        "required": [
+          "accounts",
+          "merchants",
+          "totals"
+        ]
+      },
       "AccountBalanceDto": {
         "type": "object",
         "properties": {
@@ -771,6 +1005,53 @@
           "currency",
           "balanceMinor",
           "postingCount"
+        ]
+      },
+      "LedgerMerchantDto": {
+        "type": "object",
+        "properties": {
+          "merchantId": {
+            "type": "string",
+            "example": "mrc_1001"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Its first matching account."
+          },
+          "accounts": {
+            "description": "The accounts matching the filters, by currency then type.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountBalanceDto"
+            }
+          }
+        },
+        "required": [
+          "merchantId",
+          "createdAt",
+          "accounts"
+        ]
+      },
+      "ListLedgerMerchantsResponseDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "description": "By merchant id.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LedgerMerchantDto"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true,
+            "description": "Pass as `cursor` to get the next page; null on the last page."
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
         ]
       },
       "MerchantBalancesDto": {

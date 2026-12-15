@@ -53,13 +53,18 @@ describe('/ledger (HTTP)', () => {
   let baseUrl: string;
   const list = mockOf<'list'>();
   const findById = mockOf<'findById'>();
+  const listMerchants = mockOf<'listMerchants'>();
+  const accountStats = mockOf<'accountStats'>();
   const merchantBalances = mockOf<'merchantBalances'>();
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
       controllers: [LedgerController],
       providers: [
-        { provide: LedgerQueriesService, useValue: { list, findById, merchantBalances } },
+        {
+          provide: LedgerQueriesService,
+          useValue: { list, findById, listMerchants, accountStats, merchantBalances },
+        },
         { provide: APP_PIPE, useValue: new ValidationPipe({ whitelist: true, transform: true }) },
       ],
     }).compile();
@@ -69,9 +74,11 @@ describe('/ledger (HTTP)', () => {
   });
 
   beforeEach(() => {
-    for (const mock of [list, findById, merchantBalances]) mock.mockReset();
+    for (const mock of [list, findById, listMerchants, accountStats, merchantBalances])
+      mock.mockReset();
     list.mockResolvedValue({ items: [], nextCursor: null });
     findById.mockResolvedValue(DETAIL);
+    listMerchants.mockResolvedValue({ items: [], nextCursor: null });
     merchantBalances.mockResolvedValue(BALANCES);
   });
 
@@ -87,6 +94,7 @@ describe('/ledger (HTTP)', () => {
         eventId: 'evt_1',
         providerTransactionId: 'txn_1',
         operation: 'refund',
+        currency: 'EUR',
         createdFrom: '2026-12-01T00:00:00Z',
         createdTo: '2026-12-02T00:00:00Z',
         amountMinor: '1',
@@ -101,6 +109,7 @@ describe('/ledger (HTTP)', () => {
         eventId: 'evt_1',
         providerTransactionId: 'txn_1',
         operation: 'refund',
+        currency: 'EUR',
         createdFrom: '2026-12-01T00:00:00Z',
         createdTo: '2026-12-02T00:00:00Z',
       });
@@ -111,6 +120,7 @@ describe('/ledger (HTTP)', () => {
       ['limit=101'],
       ['limit=abc'],
       ['operation=authorize'],
+      ['currency=JPY'],
       ['createdFrom=yesterday'],
       [`cursor=${'a'.repeat(65)}`],
       [`merchantId=${'m'.repeat(129)}`],
@@ -132,6 +142,58 @@ describe('/ledger (HTTP)', () => {
       expect(findById).not.toHaveBeenCalled();
       findById.mockRejectedValue(new NotFoundException());
       expect((await fetch(`${baseUrl}/transactions/${ID}`)).status).toBe(404);
+    });
+  });
+
+  describe('GET /ledger/merchants', () => {
+    it('converts limit and passes every filter through, dropping unknown ones', async () => {
+      const qs = new URLSearchParams({
+        limit: '5',
+        cursor: 'abc',
+        merchantId: 'mrc_1001',
+        type: 'merchant_payable',
+        currency: 'USD',
+        createdFrom: '2026-12-01T00:00:00Z',
+        createdTo: '2026-12-02T00:00:00Z',
+        balanceMinor: '1',
+      });
+
+      expect((await fetch(`${baseUrl}/merchants?${qs.toString()}`)).status).toBe(200);
+      expect(listMerchants).toHaveBeenCalledWith({
+        limit: 5,
+        cursor: 'abc',
+        merchantId: 'mrc_1001',
+        type: 'merchant_payable',
+        currency: 'USD',
+        createdFrom: '2026-12-01T00:00:00Z',
+        createdTo: '2026-12-02T00:00:00Z',
+      });
+    });
+
+    it.each([['limit=101'], ['type=savings'], ['currency=usd'], ['currency=JPY'], ['createdTo=x']])(
+      'rejects %s with 400 without calling the service',
+      async (qs) => {
+        expect((await fetch(`${baseUrl}/merchants?${qs}`)).status).toBe(400);
+        expect(listMerchants).not.toHaveBeenCalled();
+      },
+    );
+  });
+
+  describe('GET /ledger/accounts/stats', () => {
+    it('returns the statistics and passes the filters through', async () => {
+      const stats = { accounts: 2, merchants: 1, totals: [] };
+      accountStats.mockResolvedValue(stats);
+
+      const res = await fetch(`${baseUrl}/accounts/stats?merchantId=mrc_1&currency=EGP`);
+
+      expect(res.status).toBe(200);
+      await expect(res.json()).resolves.toEqual(stats);
+      expect(accountStats).toHaveBeenCalledWith({ merchantId: 'mrc_1', currency: 'EGP' });
+    });
+
+    it('rejects an invalid filter with 400', async () => {
+      expect((await fetch(`${baseUrl}/accounts/stats?type=savings`)).status).toBe(400);
+      expect(accountStats).not.toHaveBeenCalled();
     });
   });
 

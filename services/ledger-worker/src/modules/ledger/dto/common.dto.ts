@@ -1,5 +1,11 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { MONEY_MOVING_OPERATIONS, type MoneyMovingOperation } from '@payops/common';
+import { IsEnum, IsISO8601, IsOptional, IsString, Length } from 'class-validator';
+import { Currency, LedgerAccountType } from '../enums';
+
+/** Page size of the lists (`limit`). */
+export const DEFAULT_PAGE_SIZE = 20;
+export const MAX_PAGE_SIZE = 100;
 
 /** A ledger transaction without its postings: one row of the list, and the base of the detail. */
 export class LedgerTransactionSummaryDto {
@@ -40,4 +46,39 @@ export class LedgerTransactionSummaryDto {
 
   @ApiProperty({ type: String, format: 'date-time', description: 'When it was recorded.' })
   createdAt!: Date;
+}
+
+/** Filters of the merchant list and of the account statistics. All optional; they combine with AND. */
+export class LedgerAccountFiltersDto {
+  @ApiPropertyOptional({ example: 'mrc_1001' })
+  @IsOptional()
+  @IsString()
+  @Length(1, 128)
+  merchantId?: string;
+
+  @ApiPropertyOptional({ enum: LedgerAccountType, enumName: 'LedgerAccountType' })
+  @IsOptional()
+  @IsEnum(LedgerAccountType)
+  type?: LedgerAccountType;
+
+  @ApiPropertyOptional({ enum: Currency, enumName: 'Currency' })
+  @IsOptional()
+  @IsEnum(Currency)
+  currency?: Currency;
+
+  @ApiPropertyOptional({
+    format: 'date-time',
+    description: 'Account created at or after this time (inclusive).',
+  })
+  @IsOptional()
+  @IsISO8601({ strict: true })
+  createdFrom?: string;
+
+  @ApiPropertyOptional({
+    format: 'date-time',
+    description: 'Account created before this time (exclusive).',
+  })
+  @IsOptional()
+  @IsISO8601({ strict: true })
+  createdTo?: string;
 }
