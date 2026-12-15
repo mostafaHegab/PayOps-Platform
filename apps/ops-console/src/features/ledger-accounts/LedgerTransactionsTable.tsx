@@ -39,7 +39,7 @@ export function LedgerTransactionsTable({
               <td>
                 <OperationBadge operation={transaction.operation} />
               </td>
-              <td>
+              <td className={styles.cut}>
                 {/* The CSS stretches this link over the whole row. */}
                 <Link
                   className={styles.open}
@@ -49,8 +49,12 @@ export function LedgerTransactionsTable({
                   {transaction.eventId}
                 </Link>
               </td>
-              <td className={styles.mono}>{transaction.providerTransactionId}</td>
-              {showMerchant && <td className={styles.mono}>{transaction.merchantId}</td>}
+              <td className={`${styles.mono} ${styles.cut}`}>
+                {transaction.providerTransactionId}
+              </td>
+              {showMerchant && (
+                <td className={`${styles.mono} ${styles.cut}`}>{transaction.merchantId}</td>
+              )}
               <td className={styles.amount}>
                 {formatMoney(transaction.amountMinor, transaction.currency)}
               </td>

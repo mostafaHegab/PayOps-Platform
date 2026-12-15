@@ -64,3 +64,11 @@
   font-family: var(--font-mono);
   font-size: 13px;
 }
+
+/* A cell with long text: one line, cut off with "…" when the table has no room for it. The
+   details page shows all of it. */
+.table .cut {
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

@@ -2,13 +2,6 @@
   margin-top: 12px;
 }
 
-/* The table's last error: one line, cut off with "…". The details page shows all of it. */
-.error {
-  max-width: 320px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 /* The message's status sets the colour of the details page's top card. */
 .pending {
   --tone: var(--color-warning);

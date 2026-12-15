@@ -2,7 +2,6 @@ import { Link, useLocation } from 'react-router';
 import tableStyles from '../../components/ui/Table.module.css';
 import { formatDateTime } from '../../lib/format';
 import type { DeadLetter } from './api';
-import styles from './deadLetters.module.css';
 import { DeadLetterStatusBadge } from './DeadLetterStatusBadge';
 
 /** The list of dead letters. Clicking a row opens that message's page. */
@@ -28,7 +27,7 @@ export function DeadLettersTable({ deadLetters }: { deadLetters: DeadLetter[] })
               <td>
                 <DeadLetterStatusBadge status={letter.status} />
               </td>
-              <td>
+              <td className={tableStyles.cut}>
                 {/* The CSS stretches this link over the whole row. `state` tells the next
                     page which filters to go back to. */}
                 <Link
@@ -41,7 +40,7 @@ export function DeadLettersTable({ deadLetters }: { deadLetters: DeadLetter[] })
               </td>
               <td>{letter.reason}</td>
               <td>{letter.attempts ?? '–'}</td>
-              <td className={styles.error}>{letter.lastError ?? '–'}</td>
+              <td className={tableStyles.cut}>{letter.lastError ?? '–'}</td>
             </tr>
           ))}
         </tbody>
