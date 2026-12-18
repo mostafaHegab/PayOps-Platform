@@ -7,6 +7,7 @@ One Deployment per entry in .Values.services.
   queue: RabbitMQ hands each message to one of them, so two events of the same
   transaction can be handled at the same time or out of order, so handlers must stay
   idempotent and status must never move backwards (CLAUDE.md domain rules).
+- ai-copilot (Python) is a stub; nothing routes to it from outside the cluster yet.
 
 The env, security and label blocks are repeated in migration-job.yaml: keep them in step.
 */}}
@@ -90,7 +91,7 @@ spec:
       enableServiceLinks: false
       securityContext:
         runAsNonRoot: true
-        runAsUser: 1000 # the image's `node` user
+        runAsUser: 1000 # the images' non-root user (`node`; `app` in ai-copilot)
         runAsGroup: 1000
         seccompProfile:
           type: RuntimeDefault
@@ -98,7 +99,7 @@ spec:
       # startup and the kubelet restarts it (restartPolicy: Always, the default) with a
       # growing back-off (CrashLoopBackOff) until the dependencies are ready.
       #
-      # On delete, SIGTERM goes to node (PID 1, see the Dockerfile); Nest's shutdown hooks
+      # On delete, SIGTERM goes to the app (PID 1, see the Dockerfile); Nest's shutdown hooks
       # close the server and connections (ledger-worker: unacked messages are requeued by
       # RabbitMQ when the channel closes). After this many seconds the kubelet sends SIGKILL.
       terminationGracePeriodSeconds: 30
@@ -133,8 +134,10 @@ spec:
               value: {{ $svc.port | quote }}
             {{- /* The shared config merged with the service's own; the first map wins, so
             the service's keys override. A fresh dict, so the values aren't modified. Every
-            value must be non-empty: a missing host fails the render here. */}}
-            {{- range $key, $value := merge (dict) ($svc.config | default dict) $.Values.config }}
+            value must be non-empty: a missing host fails the render here. With
+            `sharedConfig: false`, the service gets only its own. */}}
+            {{- $shared := ternary $.Values.config dict (ne (toString $svc.sharedConfig) "false") }}
+            {{- range $key, $value := merge (dict) ($svc.config | default dict) $shared }}
             {{- if or (eq (toString $value) "") (eq (toString $value) "<nil>") }}
             {{- fail (printf "config.%s is empty: set it in the environment's values file" $key) }}
             {{- end }}

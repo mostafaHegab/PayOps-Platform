@@ -26,7 +26,8 @@ global:
   # (local: :local); everywhere else a new tag rolls out by itself.
   restartedAt: ''
 
-# Settings every service gets as environment variables. A service's own `config` adds to
+# Settings every service gets as environment variables, unless it sets `sharedConfig: false`
+# (ai-copilot: these are for the NestJS services). A service's own `config` adds to
 # these and wins on a clash. Every value must be non-empty: hosts differ per environment, so
 # they are empty here and set in each environment file. Quote numbers: Helm reads unquoted
 # ones as floats, and a large one would render as 1e+06.
@@ -114,6 +115,23 @@ services:
       resources:
         requests: { cpu: 100m, memory: 256Mi }
         limits: { memory: 768Mi }
+
+  # Python (FastAPI). Inside the cluster only: no Ingress or console route leads to it, and it
+  # has no authentication yet. A stub so far, so no secrets, database or migrations.
+  ai-copilot:
+    port: 8000
+    sharedConfig: false
+    preStopSleepSeconds: 5
+    resources:
+      requests: { cpu: 100m, memory: 128Mi }
+      limits: { memory: 384Mi }
+    autoscaling:
+      minReplicas: 2
+      maxReplicas: 5
+      targetCPUUtilization: 70
+      targetMemoryUtilization: 80
+    migrations:
+      enabled: false
 
 # The ops console (apps/ops-console): nginx serving the landing page at /, the React
 # app at /dashboard, and forwarding /api/webhook-events, /api/ledger and /api/dead-letters to the services' ClusterIP

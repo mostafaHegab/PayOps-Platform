@@ -1,5 +1,5 @@
-# Local development: the apps run in watch mode (`nest start --watch`, the Dockerfiles'
-# `dev` target). Layered on compose.yaml, which still defines the infrastructure,
+# Local development: the apps run in watch mode (`nest start --watch`, or `fastapi dev` for
+# ai-copilot; the Dockerfiles' `dev` target). Layered on compose.yaml, which still defines the infrastructure,
 # healthchecks and connection settings; this file only overrides what differs.
 #
 #   pnpm compose:dev    # = docker compose -f compose.yaml -f compose.dev.yaml
@@ -73,6 +73,21 @@ services:
           path: services/ledger-worker/nest-cli.json
         - action: rebuild
           path: pnpm-lock.yaml
+
+  ai-copilot:
+    build:
+      target: dev
+    image: payops/ai-copilot:dev
+    develop:
+      watch:
+        # `fastapi dev` sees the copied files and restarts the app.
+        - action: sync
+          path: services/ai-copilot/app
+          target: /app/app
+        - action: rebuild
+          path: services/ai-copilot/pyproject.toml
+        - action: rebuild
+          path: services/ai-copilot/uv.lock
 
   ops-console:
     build:

@@ -160,7 +160,7 @@ changing a package.
 
 ## Docker
 
-Each service has a multi-stage `Dockerfile` with three targets, all running as the non-root
+Each NestJS service has a multi-stage `Dockerfile` with three targets, all running as the non-root
 `node` user:
 
 | Target              | Equivalent of              | What it runs                                                                     |
@@ -263,9 +263,20 @@ nginx (`apps/ops-console/nginx/`) gives the browser a single origin:
   `/assets` are cached for a year; the HTML files are never cached.
 - No `/metrics` yet (nginx has no Prometheus endpoint built in).
 
+### AI Copilot image
+
+`services/ai-copilot/Dockerfile` has the same `runtime` (default) and `dev` targets, and no
+`migrate` (no database yet). Both run as a non-root user with uid 1000, need no `.env`, and listen
+on port 8000 (`runtime`: on `PORT` if set). `dev` runs `fastapi dev`, which reloads on edits.
+
+```bash
+docker build -f services/ai-copilot/Dockerfile -t payops/ai-copilot .
+docker run --rm -p 8000:8000 payops/ai-copilot
+```
+
 ### Compose: full local stack
 
-`compose.yaml` runs both services and the ops console (production `runtime` targets) with
+`compose.yaml` runs the three services and the ops console (production `runtime` targets) with
 PostgreSQL 18, Redis 8 and RabbitMQ 4. Every container has a healthcheck, and the services start only after their
 dependencies report healthy.
 
@@ -288,12 +299,14 @@ pnpm compose --profile postgres up -d        # one infrastructure service (plain
 | ------------- | ---------------------- | --------------------------------------------------------------------------- | ---------------------------------------------- |
 | Webhook API   | `payops-webhook-api`   | `http://localhost:3000`                                                     | `GET /readyz` (Node `fetch`)                   |
 | Ledger worker | `payops-ledger-worker` | `http://localhost:3001`                                                     | `GET /readyz` (Node `fetch`)                   |
+| AI Copilot    | `payops-ai-copilot`    | `http://localhost:8000`                                                     | `GET /readyz` (Python `urllib`)                |
 | Ops console   | `payops-ops-console`   | `http://localhost:8080` (API under `/api`)                                  | `GET /readyz` (`wget`)                         |
 | PostgreSQL    | `payops-postgres`      | `localhost:54321` (admin user/password/db `payops`/`payops-local`/`payops`) | `pg_isready` over TCP                          |
 | Redis         | `payops-redis`         | `localhost:6379`                                                            | `redis-cli ping` returns `PONG`                |
 | RabbitMQ      | `payops-rabbitmq`      | `localhost:5672`; management UI `http://localhost:15672`                    | `rabbitmq-diagnostics check_port_connectivity` |
 
-- The ops console starts after both services are healthy, and needs no `.env`.
+- The ops console starts after webhook-api and ledger-worker are healthy. It and the AI Copilot
+  need no `.env`; the AI Copilot starts without the infrastructure.
 - Services read their `.env` (required) and Compose then pins `NODE_ENV=production` and
   `PORT`. Change ports in `compose.yaml`, not in `.env`.
 - **Database per service.** On first start, `infra/postgres/initdb/01-service-databases.sh`
@@ -325,9 +338,9 @@ pnpm compose --profile postgres up -d        # one infrastructure service (plain
 
 ### Compose: local development in watch mode
 
-`compose.dev.yaml` is layered on `compose.yaml`. It runs both services from the `dev` target
-(`nest start --watch`, `NODE_ENV=development`) and the ops console as the Vite dev server
-(still `http://localhost:8080`, with the same `/api` routes); the infrastructure, healthchecks and
+`compose.dev.yaml` is layered on `compose.yaml`. It runs the services from the `dev` target
+(`nest start --watch` with `NODE_ENV=development`; `fastapi dev` for the AI Copilot) and the
+ops console as the Vite dev server (still `http://localhost:8080`, with the same `/api` routes); the infrastructure, healthchecks and
 connection settings are the same as above.
 
 ```bash
@@ -341,6 +354,8 @@ pnpm compose:down   # remove the containers (from another terminal, or after Ctr
 | ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
 | `services/<name>/src/**`                                                                        | The file is copied into the container; Nest recompiles and restarts the app |
 | `packages/common/src/**`, a `package.json`, `pnpm-lock.yaml`, `tsconfig*.json`, `nest-cli.json` | The image is rebuilt and the container recreated                            |
+| `services/ai-copilot/app/**`                                                                    | The file is copied in; `fastapi dev` restarts the app                       |
+| `services/ai-copilot/pyproject.toml`, `uv.lock`                                                 | The image is rebuilt and the container recreated                            |
 | `services/<name>/.env`                                                                          | Nothing; Ctrl+C and run `pnpm compose:dev` again to recreate it             |
 | `apps/ops-console/src/**`, `landing/**`, `dashboard/**`, `public/**`, `index.html`              | The file is copied in; Vite hot-reloads the page                            |
 | `apps/ops-console/package.json`, `vite.config.ts`, `tsconfig.app.json`                          | The image is rebuilt and the container recreated                            |
@@ -362,8 +377,9 @@ environment is a folder of values files that hold only what differs from product
 ```text
 infra/k8s/
   charts/
-    payops/          webhook-api and ledger-worker: Deployment, Service, autoscaler and
-                     migration Job each (rendered from one `services` map); the ops console
+    payops/          webhook-api, ledger-worker and ai-copilot: Deployment, Service,
+                     autoscaler and (not ai-copilot) migration Job each, rendered from one
+                     `services` map; the ops console
                      (Deployment, Service, autoscaler); and the Ingresses
     payops-infra/    PostgreSQL, RabbitMQ and Redis as StatefulSets, for environments
                      without managed services
@@ -409,14 +425,16 @@ Needs Docker, minikube, kubectl and Helm 4 (`winget install Helm.Helm`).
 
 ```powershell
 # 1. Build the runtime images and copy them into minikube (it can't see Docker Desktop's images)
-#    Each service has two images from the same commit and tag: the app and its migrations.
+#    Each NestJS service has two images from the same commit and tag: the app and its migrations.
 docker build --target runtime -f services/webhook-api/Dockerfile -t payops/webhook-api:local .
 docker build --target migrate -f services/webhook-api/Dockerfile -t payops/webhook-api-migrate:local .
 docker build --target runtime -f services/ledger-worker/Dockerfile -t payops/ledger-worker:local .
 docker build --target migrate -f services/ledger-worker/Dockerfile -t payops/ledger-worker-migrate:local .
+docker build --target runtime -f services/ai-copilot/Dockerfile -t payops/ai-copilot:local .
 docker build --target runtime -f apps/ops-console/Dockerfile -t payops/ops-console:local .
 minikube image load --overwrite=true payops/webhook-api:local payops/webhook-api-migrate:local `
-  payops/ledger-worker:local payops/ledger-worker-migrate:local payops/ops-console:local
+  payops/ledger-worker:local payops/ledger-worker-migrate:local `
+  payops/ai-copilot:local payops/ops-console:local
 
 # 2. Namespace and the Secret (kept out of git and out of the charts; synthetic values)
 kubectl --context minikube create namespace payops
@@ -491,6 +509,10 @@ config.POSTGRES_HOST=...`; everything after `--` goes to `helm upgrade`. Planned
   serving; the rollout fails after 180 s, `helm upgrade --wait` fails, and the deploy script's
   `--rollback-on-failure` returns to the previous release. The Service spreads requests over
   the ready webhook-api pods; the ledger-workers share the queue as competing consumers.
+- **ai-copilot** is deployed and autoscaled like them, but nothing outside the cluster can reach it:
+  no Ingress or console route, because it has no authentication yet. Use
+  `kubectl --context minikube -n payops port-forward svc/ai-copilot 8000:8000`. It sets
+  `sharedConfig: false`, so it doesn't get the NestJS services' shared settings.
 - **Settings** are environment variables rendered into the pod template from the values
   (`config` shared, plus each service's own), not a ConfigMap. A changed value changes the
   template, so the Deployment rolls out by itself. Passwords and the signing secret come
@@ -577,6 +599,7 @@ config.POSTGRES_HOST=...`; everything after `--` goes to `helm upgrade`. Planned
 | ------------- | ---------------------------------------------------------------------------- |
 | webhook-api   | average CPU 70% of the 100m request; average memory 80% of the 128Mi request |
 | ledger-worker | the same                                                                     |
+| ai-copilot    | the same                                                                     |
 | ops-console   | average CPU 70% of the 20m request; average memory 80% of the 32Mi request   |
 
 All use a HorizontalPodAutoscaler, which needs metrics-server (local step 3; built into GKE).
@@ -852,8 +875,9 @@ Every NestJS service also exposes `/healthz`, `/readyz` and `/metrics` (Promethe
 ## AI Copilot
 
 A Python service (FastAPI), so far only a skeleton. It needs Python 3.12+ and
-[uv](https://docs.astral.sh/uv/), and no `.env`. Run it from its own folder; the `pnpm` commands,
-the pre-push hook, CI, Compose and the Helm chart don't cover it yet.
+[uv](https://docs.astral.sh/uv/), and no `.env`. Run it from its own folder; the pre-push hook, CI
+and the `pnpm` commands for a project (`dev`, `test`, `lint`, ...) don't cover it yet. Compose and
+the Helm chart do (see Docker and Kubernetes above).
 
 ```bash
 cd services/ai-copilot

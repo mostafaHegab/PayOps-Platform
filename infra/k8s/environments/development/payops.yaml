@@ -18,6 +18,8 @@ services:
     autoscaling: { minReplicas: 1, maxReplicas: 2 }
   ledger-worker:
     autoscaling: { minReplicas: 1, maxReplicas: 2 }
+  ai-copilot:
+    autoscaling: { minReplicas: 1, maxReplicas: 2 }
 
 ingress:
   webhooks:
