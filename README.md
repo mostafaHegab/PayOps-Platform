@@ -15,7 +15,7 @@ It is a learning project, built in phases over a 32-week roadmap. All data is sy
 | ---------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------- |
 | Webhook API (NestJS)         | `services/webhook-api/`   | Signed ingestion, deduplicated storage, RabbitMQ publishing; ops endpoints (list, create, replay) |
 | Ledger worker (NestJS)       | `services/ledger-worker/` | Double-entry postings, retry queue, DLQ; ops endpoints (transactions, balances, dead letters)     |
-| Ops console (React)          | `apps/ops-console/`       | Landing page (`/`), webhook events (with replay) and ledger pages (`/dashboard`); others planned  |
+| Ops console (React)          | `apps/ops-console/`       | Landing page (`/`), webhook events (with replay), ledger and health pages; others planned         |
 | AI Copilot (Python, FastAPI) | `services/ai-copilot/`    | Skeleton: health probes and a stub chat endpoint; the rest planned (Phases 3 and 5)               |
 | Wallet service (NestJS)      | `services/wallet/`        | Planned (Phase 4)                                                                                 |
 
@@ -111,9 +111,20 @@ The sidebar's **Ledger Accounts** group has three pages:
 
 `/dashboard/ledger-accounts` itself redirects to Merchants.
 
-`pnpm dev ops-console` forwards `/api/webhook-events`, `/api/ledger` and `/api/dead-letters` to the
-services on ports 3000 and 3001 (`vite.config.ts`; override with `WEBHOOK_API_URL` and
-`LEDGER_WORKER_URL`), so the console calls its own origin, as it does behind nginx.
+**Services Health** (`/dashboard/services-health`) has a card for the webhook API, the ledger worker
+and the AI Copilot, from each service's `/readyz`:
+
+- **Healthy:** the service and everything it depends on are up.
+- **Not ready:** the service answers, but a dependency (PostgreSQL, RabbitMQ) is down. The card says
+  which one.
+- **Unreachable:** no answer within 5 s.
+- It checks when it opens and on **Refresh**, not by itself. One pod answers for the whole service.
+- On Kubernetes, a service whose pods are all not ready shows as Unreachable, not as Not ready: its
+  Service stops sending requests to them.
+
+`pnpm dev ops-console` forwards `/api/webhook-events`, `/api/ledger`, `/api/dead-letters` and
+`/api/health/<service>` to the services on ports 3000, 3001 and 8000 (`vite.config.ts`; override with
+`WEBHOOK_API_URL`, `LEDGER_WORKER_URL` and `AI_COPILOT_URL`), so the console calls its own origin, as it does behind nginx.
 
 Swagger UI is at `/docs` on each service when `APP_ENV` is `local`, `development` or `staging`.
 The same specs are committed as `services/<service>/openapi.json` (see `pnpm openapi` below).
@@ -244,14 +255,15 @@ docker build -f apps/ops-console/Dockerfile -t payops/ops-console .
 
 nginx (`apps/ops-console/nginx/`) gives the browser a single origin:
 
-| Path                                     | Goes to                                                                   |
-| ---------------------------------------- | ------------------------------------------------------------------------- |
-| `/api/webhook-events/**`                 | `WEBHOOK_API_URL` (default `http://webhook-api:3000`), without `/api`     |
-| `/api/ledger/**`, `/api/dead-letters/**` | `LEDGER_WORKER_URL` (default `http://ledger-worker:3001`), without `/api` |
-| any other `/api/**`                      | 404: `/metrics`, the probes and `/webhooks` are never exposed             |
-| `/healthz`, `/readyz`                    | nginx's own probes                                                        |
-| `/dashboard`, `/dashboard/**`            | the React app, `dashboard/index.html` (client-side routes)                |
-| everything else                          | the landing page at `/`, or a built file; otherwise 404                   |
+| Path                                     | Goes to                                                                                                          |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `/api/webhook-events/**`                 | `WEBHOOK_API_URL` (default `http://webhook-api:3000`), without `/api`                                            |
+| `/api/ledger/**`, `/api/dead-letters/**` | `LEDGER_WORKER_URL` (default `http://ledger-worker:3001`), without `/api`                                        |
+| `/api/health/<service>`                  | `/readyz` of `webhook-api`, `ledger-worker` or `ai-copilot` (`AI_COPILOT_URL`, default `http://ai-copilot:8000`) |
+| any other `/api/**`                      | 404: `/metrics`, `/healthz`, `/webhooks` and the AI Copilot's chat are never exposed                             |
+| `/healthz`, `/readyz`                    | nginx's own probes                                                                                               |
+| `/dashboard`, `/dashboard/**`            | the React app, `dashboard/index.html` (client-side routes)                                                       |
+| everything else                          | the landing page at `/`, or a built file; otherwise 404                                                          |
 
 - The defaults are the Compose service names and the Kubernetes Service names, so neither
   sets them. nginx resolves them once at startup and exits if they don't resolve.
@@ -306,7 +318,8 @@ pnpm compose --profile postgres up -d        # one infrastructure service (plain
 | RabbitMQ      | `payops-rabbitmq`      | `localhost:5672`; management UI `http://localhost:15672`                    | `rabbitmq-diagnostics check_port_connectivity` |
 
 - The ops console starts after webhook-api and ledger-worker are healthy. It and the AI Copilot
-  need no `.env`; the AI Copilot starts without the infrastructure.
+  need no `.env`. The console also needs the AI Copilot container started (nginx looks its name up),
+  but not healthy. The AI Copilot starts without the infrastructure.
 - Services read their `.env` (required) and Compose then pins `NODE_ENV=production` and
   `PORT`. Change ports in `compose.yaml`, not in `.env`.
 - **Database per service.** On first start, `infra/postgres/initdb/01-service-databases.sh`
@@ -510,7 +523,7 @@ config.POSTGRES_HOST=...`; everything after `--` goes to `helm upgrade`. Planned
   `--rollback-on-failure` returns to the previous release. The Service spreads requests over
   the ready webhook-api pods; the ledger-workers share the queue as competing consumers.
 - **ai-copilot** is deployed and autoscaled like them, but nothing outside the cluster can reach it:
-  no Ingress or console route, because it has no authentication yet. Use
+  no Ingress, and the console only reads its `/readyz`, because it has no authentication yet. Use
   `kubectl --context minikube -n payops port-forward svc/ai-copilot 8000:8000`. It sets
   `sharedConfig: false`, so it doesn't get the NestJS services' shared settings.
 - **Settings** are environment variables rendered into the pod template from the values
@@ -558,7 +571,8 @@ config.POSTGRES_HOST=...`; everything after `--` goes to `helm upgrade`. Planned
   which serves the app and forwards `/api/webhook-events`, `/api/ledger` and
   `/api/dead-letters`. `/api` isn't routed in the Ingress itself: GKE's load balancer can't
   strip the prefix, and paths like `/ledger` would clash with the console's own routes.
-  The services' `/healthz`, `/readyz` and `/metrics` aren't reachable on either host. A separate ops host so it can get its own protection without
+  The services' `/healthz` and `/metrics` aren't reachable on either host; `/readyz` only on the ops
+  host, as `/api/health/<service>` for the Services Health page. A separate ops host so it can get its own protection without
   touching provider traffic. `ingress.className` picks the controller: `nginx` on minikube
   (the `ingress` addon, ingress-nginx, retired upstream, local use only, plus
   `minikube tunnel`); `gce` on GKE, which creates a Google Application Load Balancer,

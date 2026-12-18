@@ -53,6 +53,12 @@ export function Sidebar({ id, open, onNavigate }: SidebarProps) {
             onNavigate={onNavigate}
           />
         </li>
+        <li>
+          <NavLink className={styles.link} to="/services-health" onClick={onNavigate}>
+            <Icon name="pulse" />
+            Services Health
+          </NavLink>
+        </li>
       </ul>
     </nav>
   );

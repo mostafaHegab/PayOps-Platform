@@ -26,7 +26,7 @@ export function Card({ icon, title, wide = false, children }: CardProps) {
 }
 
 /** One label and its value. Goes inside a <dl>. */
-export function Field({ label, value }: { label: string; value: string }) {
+export function Field({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className={styles.field}>
       <dt>{label}</dt>

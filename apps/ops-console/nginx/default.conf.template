@@ -1,6 +1,6 @@
 # nginx for the ops console image. At startup the image's entrypoint copies this file to
-# /etc/nginx/conf.d/default.conf, replacing ${WEBHOOK_API_URL} and ${LEDGER_WORKER_URL} only
-# (NGINX_ENVSUBST_FILTER in the Dockerfile). nginx's own variables ($uri, $host, ...) are
+# /etc/nginx/conf.d/default.conf, replacing ${WEBHOOK_API_URL}, ${LEDGER_WORKER_URL}
+# and ${AI_COPILOT_URL} only (NGINX_ENVSUBST_FILTER in the Dockerfile). nginx's own variables ($uri, $host, ...) are
 # left alone.
 #
 # One origin for the browser: the landing page at /, the React app at
@@ -60,8 +60,25 @@ server {
     proxy_pass ${LEDGER_WORKER_URL};
     include /etc/nginx/snippets/proxy.conf;
   }
-  # Anything else under /api (/api/metrics, /api/readyz, /api/webhooks) is not forwarded:
-  # metrics and probes stay internal, and providers use their own host.
+  # Readiness of each service, for the console's Services Health page. Exact paths to /readyz
+  # only: it names the dependencies and says up or down, no error details.
+  location = /api/health/webhook-api {
+    rewrite ^ /readyz break;
+    proxy_pass ${WEBHOOK_API_URL};
+    include /etc/nginx/snippets/proxy.conf;
+  }
+  location = /api/health/ledger-worker {
+    rewrite ^ /readyz break;
+    proxy_pass ${LEDGER_WORKER_URL};
+    include /etc/nginx/snippets/proxy.conf;
+  }
+  location = /api/health/ai-copilot {
+    rewrite ^ /readyz break;
+    proxy_pass ${AI_COPILOT_URL};
+    include /etc/nginx/snippets/proxy.conf;
+  }
+  # Anything else under /api (/api/metrics, /api/healthz, /api/webhooks, the AI Copilot's chat)
+  # is not forwarded: metrics stay internal, and providers use their own host.
   location ^~ /api/ {
     default_type application/json;
     return 404 '{"statusCode":404,"message":"Not Found"}';

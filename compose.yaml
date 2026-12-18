@@ -161,11 +161,13 @@ services:
     profiles: [app, ops-console]
     container_name: payops-ops-console
     # nginx serves the built app and forwards /api/webhook-events, /api/ledger and
-    # /api/dead-letters to the services by their Compose names. These are the image's
+    # /api/dead-letters to the services by their Compose names, and /api/health/<service> to
+    # each one's /readyz. These are the image's
     # defaults, written out so the wiring is visible here.
     environment:
       WEBHOOK_API_URL: http://webhook-api:3000
       LEDGER_WORKER_URL: http://ledger-worker:3001
+      AI_COPILOT_URL: http://ai-copilot:8000
     ports:
       - '8080:8080'
     depends_on:
@@ -174,6 +176,10 @@ services:
         condition: service_healthy
       ledger-worker:
         condition: service_healthy
+      # Started is enough for its name to resolve: only the health page uses it, so a broken
+      # AI Copilot must not keep the console down.
+      ai-copilot:
+        condition: service_started
     healthcheck:
       # The nginx image has busybox wget, not Node. Static files only: /readyz is always ok
       # once nginx is up.

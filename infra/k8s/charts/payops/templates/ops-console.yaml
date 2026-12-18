@@ -1,7 +1,7 @@
 {{- /*
 The ops console (values: opsConsole): nginx serving the landing page and React app, and forwarding
 /api/webhook-events, /api/ledger and /api/dead-letters to the webhook-api and ledger-worker
-Services (apps/ops-console/nginx). Reached only through the ops Ingress (ingress.yaml).
+Services, and /api/health/<service> to each service's /readyz (apps/ops-console/nginx). Reached only through the ops Ingress (ingress.yaml).
 
 Separate from deployment.yaml, which is shaped for the Node services (shared config,
 Secrets, APP_ENV, uid 1000, migrations): the console needs none of that. Rollout, spread,
@@ -9,7 +9,7 @@ probes and the autoscaler follow the services' settings; the reasons are in depl
 and hpa.yaml.
 
 nginx finds the services by their Service names (the image's defaults
-http://webhook-api:3000 and http://ledger-worker:3001; the namespace is a DNS search
+http://webhook-api:3000, http://ledger-worker:3001 and http://ai-copilot:8000; the namespace is a DNS search
 domain), resolved once at startup. The Services exist for as long as the release does, so
 the names always resolve; if a Service is recreated with a new IP, restart the console.
 */}}
@@ -21,7 +21,7 @@ the names always resolve; if a Service is recreated with a new IP, restart the c
 {{- if gt (int $scaling.minReplicas) (int $scaling.maxReplicas) }}
 {{- fail (printf "opsConsole.autoscaling: minReplicas (%v) is above maxReplicas (%v)" $scaling.minReplicas $scaling.maxReplicas) }}
 {{- end }}
-{{- range $service := list "webhook-api" "ledger-worker" }}
+{{- range $service := list "webhook-api" "ledger-worker" "ai-copilot" }}
 {{- if not (hasKey $.Values.services $service) }}
 {{- fail (printf "opsConsole forwards /api to %s, which is not in services" $service) }}
 {{- end }}

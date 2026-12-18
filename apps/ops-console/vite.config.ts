@@ -7,6 +7,7 @@ import { defineConfig, type Connect, type Plugin, type ProxyOptions } from 'vite
 // Compose service names (compose.yaml).
 const webhookApi = process.env.WEBHOOK_API_URL ?? 'http://localhost:3000';
 const ledgerWorker = process.env.LEDGER_WORKER_URL ?? 'http://localhost:3001';
+const aiCopilot = process.env.AI_COPILOT_URL ?? 'http://localhost:8000';
 
 /**
  * Builds a dev-server proxy rule that strips the /api prefix: the services serve
@@ -16,6 +17,15 @@ const ledgerWorker = process.env.LEDGER_WORKER_URL ?? 'http://localhost:3001';
  */
 function toService(target: string): ProxyOptions {
   return { target, rewrite: (path) => path.replace(/^\/api/, '') };
+}
+
+/**
+ * Builds a dev-server proxy rule for a service's readiness probe.
+ * @param target Base URL of the service.
+ * @returns Vite proxy options that always request /readyz.
+ */
+function toReadyz(target: string): ProxyOptions {
+  return { target, rewrite: () => '/readyz' };
 }
 
 /**
@@ -67,12 +77,16 @@ export default defineConfig({
   },
   plugins: [react(), dashboardFallback()],
   server: {
-    // Only the operations routes. Anything else under /api (e.g. /api/metrics) is not
+    // Only the operations routes and each service's readiness. Anything else under /api (e.g. /api/metrics) is not
     // forwarded, matching nginx, so the console can't come to depend on internal endpoints.
     proxy: {
       '/api/webhook-events': toService(webhookApi),
       '/api/ledger': toService(ledgerWorker),
       '/api/dead-letters': toService(ledgerWorker),
+      // A key that starts with ^ is a regular expression: these exact paths only.
+      '^/api/health/webhook-api$': toReadyz(webhookApi),
+      '^/api/health/ledger-worker$': toReadyz(ledgerWorker),
+      '^/api/health/ai-copilot$': toReadyz(aiCopilot),
     },
   },
 });

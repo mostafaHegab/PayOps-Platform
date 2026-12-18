@@ -7,6 +7,7 @@ import { LedgerTransactionPage } from './features/ledger-accounts/LedgerTransact
 import { LedgerTransactionsPage } from './features/ledger-accounts/LedgerTransactionsPage';
 import { MerchantPage } from './features/ledger-accounts/MerchantPage';
 import { MerchantsPage } from './features/ledger-accounts/MerchantsPage';
+import { ServicesHealthPage } from './features/services-health/ServicesHealthPage';
 import { PublishEventPage } from './features/webhook-events/PublishEventPage';
 import { WebhookEventPage } from './features/webhook-events/WebhookEventPage';
 import { WebhookEventsPage } from './features/webhook-events/WebhookEventsPage';
@@ -37,6 +38,7 @@ export default function App() {
           <Route path="ledger-accounts/dead-letter" element={<DeadLettersPage />} />
           <Route path="ledger-accounts/dead-letter/:id" element={<DeadLetterPage />} />
           <Route path="ledger-accounts/transactions/:id" element={<LedgerTransactionPage />} />
+          <Route path="services-health" element={<ServicesHealthPage />} />
           <Route path="*" element={<h1>Page not found</h1>} />
         </Route>
       </Routes>
