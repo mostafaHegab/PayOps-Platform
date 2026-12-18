@@ -16,7 +16,7 @@ It is a learning project, built in phases over a 32-week roadmap. All data is sy
 | Webhook API (NestJS)         | `services/webhook-api/`   | Signed ingestion, deduplicated storage, RabbitMQ publishing; ops endpoints (list, create, replay) |
 | Ledger worker (NestJS)       | `services/ledger-worker/` | Double-entry postings, retry queue, DLQ; ops endpoints (transactions, balances, dead letters)     |
 | Ops console (React)          | `apps/ops-console/`       | Landing page (`/`), webhook events (with replay) and ledger pages (`/dashboard`); others planned  |
-| AI Copilot (Python, FastAPI) | `services/ai-copilot/`    | Planned (Phase 3)                                                                                 |
+| AI Copilot (Python, FastAPI) | `services/ai-copilot/`    | Skeleton: health probes and a stub chat endpoint; the rest planned (Phases 3 and 5)               |
 | Wallet service (NestJS)      | `services/wallet/`        | Planned (Phase 4)                                                                                 |
 
 ## Tech stack
@@ -830,7 +830,7 @@ connection loads every registered entity automatically; the CLI finds the same f
 path. `synchronize` is always off: the schema changes only through
 migrations. In the Compose stack, run migrations from your machine before starting the apps.
 
-Every service also exposes `/healthz`, `/readyz` and `/metrics` (Prometheus), provided by
+Every NestJS service also exposes `/healthz`, `/readyz` and `/metrics` (Prometheus), provided by
 `@payops/common`:
 
 - `GET /healthz` (liveness) answers `200 {"status":"ok"}` while the process is up. It doesn't
@@ -849,6 +849,32 @@ Every service also exposes `/healthz`, `/readyz` and `/metrics` (Prometheus), pr
   publishing fails at once; after giving up, `/healthz` answers 503 so Kubernetes restarts
   the pod. Messages delivered but not acked before the drop are redelivered.
 
+## AI Copilot
+
+A Python service (FastAPI), so far only a skeleton. It needs Python 3.12+ and
+[uv](https://docs.astral.sh/uv/), and no `.env`. Run it from its own folder; the `pnpm` commands,
+the pre-push hook, CI, Compose and the Helm chart don't cover it yet.
+
+```bash
+cd services/ai-copilot
+uv sync                                  # create .venv and install the locked dependencies
+uv run fastapi dev                       # http://localhost:8000, reloads on changes
+uv run pytest
+uv run ruff check . && uv run mypy .
+```
+
+| Endpoint            | Response                                                                        |
+| ------------------- | ------------------------------------------------------------------------------- |
+| `GET /healthz`      | `200 {"status":"ok"}` while the process is up                                   |
+| `GET /readyz`       | `200 {"status":"ok","checks":{}}`; there are no dependencies to check yet       |
+| `POST /api/v1/chat` | Stub: `200 {"answer":"The AI Copilot is not implemented yet."}`; calls no model |
+
+The chat body is `{"message":"..."}`, 1 to 4000 characters after trimming; anything else gets a 422.
+`APP_ENV` takes the same values as in the other services (default `local`). Swagger UI (`/docs`) and
+`/openapi.json` are off in `pre-production` and `production`.
+
+Planned: `/metrics`, JSON logs with `correlation_id`, authentication and the Copilot itself.
+
 ## Domain rules
 
 - Money is an integer in minor units with an explicit currency; never floating point.
@@ -864,7 +890,7 @@ Every service also exposes `/healthz`, `/readyz` and `/metrics` (Prometheus), pr
 services/webhook-api/   Webhook ingestion API
 services/ledger-worker/ Queue consumer, ledger postings
 apps/ops-console/       Ops console and Copilot UI (static landing page; React app at /dashboard)
-services/ai-copilot/    AI Copilot and MCP server            (planned)
+services/ai-copilot/    AI Copilot (stub); MCP server planned
 services/wallet/        Wallets and transfers                (planned)
 evals/                  Golden datasets and eval runner      (planned)
 infra/postgres/initdb/  PostgreSQL init scripts (database per service)
