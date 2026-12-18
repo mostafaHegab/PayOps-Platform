@@ -54,6 +54,12 @@ export function Sidebar({ id, open, onNavigate }: SidebarProps) {
           />
         </li>
         <li>
+          <NavLink className={styles.link} to="/copilot" onClick={onNavigate}>
+            <Icon name="chat" />
+            AI Copilot
+          </NavLink>
+        </li>
+        <li>
           <NavLink className={styles.link} to="/services-health" onClick={onNavigate}>
             <Icon name="pulse" />
             Services Health

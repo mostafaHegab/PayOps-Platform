@@ -1,5 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
 import { DashboardLayout } from './components/layout';
+import { CopilotPage } from './features/copilot/CopilotPage';
 import { DeadLetterPage } from './features/dead-letters/DeadLetterPage';
 import { DeadLettersPage } from './features/dead-letters/DeadLettersPage';
 import { HomePage } from './features/home/HomePage';
@@ -38,6 +39,7 @@ export default function App() {
           <Route path="ledger-accounts/dead-letter" element={<DeadLettersPage />} />
           <Route path="ledger-accounts/dead-letter/:id" element={<DeadLetterPage />} />
           <Route path="ledger-accounts/transactions/:id" element={<LedgerTransactionPage />} />
+          <Route path="copilot" element={<CopilotPage />} />
           <Route path="services-health" element={<ServicesHealthPage />} />
           <Route path="*" element={<h1>Page not found</h1>} />
         </Route>

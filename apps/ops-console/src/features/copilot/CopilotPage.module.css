@@ -1,0 +1,74 @@
+/* Fills the rest of the screen, so the box to type in stays in view and the messages scroll. */
+.chat {
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - var(--header-height) - 140px);
+  min-height: 320px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-surface);
+  box-shadow: var(--shadow);
+}
+
+.messages {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0; /* lets it scroll instead of growing */
+  padding: 20px;
+  overflow-y: auto;
+}
+
+.empty {
+  margin: auto;
+  text-align: center;
+}
+
+.message {
+  max-width: min(80%, 640px);
+  padding: 10px 14px;
+  border-radius: 12px;
+  color: var(--color-heading);
+  font-size: 15px;
+  white-space: pre-wrap; /* keeps the line breaks */
+  overflow-wrap: anywhere;
+}
+
+.user {
+  align-self: flex-end;
+  background: var(--color-accent-soft);
+}
+
+.copilot {
+  align-self: flex-start;
+  background: var(--color-surface-muted);
+}
+
+.sender {
+  display: block;
+  color: var(--color-text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  padding: 16px 20px;
+  border-top: 1px solid var(--color-border);
+}
+
+.input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-small);
+  background: var(--color-bg);
+  color: var(--color-heading);
+  font: inherit;
+  font-size: 15px;
+  resize: none;
+}

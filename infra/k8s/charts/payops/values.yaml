@@ -116,8 +116,9 @@ services:
         requests: { cpu: 100m, memory: 256Mi }
         limits: { memory: 768Mi }
 
-  # Python (FastAPI). Inside the cluster only: no Ingress leads to it, and the console only
-  # reads its /readyz, because it has no authentication yet. A stub so far, so no secrets, database or migrations.
+  # Python (FastAPI). Reached only through the ops console (its chat and /readyz), which is on
+  # only locally. No authentication yet: add it before the console is enabled elsewhere, and
+  # before the chat calls a paid model. A stub so far, so no secrets, database or migrations.
   ai-copilot:
     port: 8000
     sharedConfig: false

@@ -25,7 +25,7 @@ export function ServicesHealthPage() {
       <div key={check.number} className={cardStyles.grid}>
         <ServiceHealthCard service="webhook-api" title="Webhook API" icon="inbox" />
         <ServiceHealthCard service="ledger-worker" title="Ledger Worker" icon="ledger" />
-        <ServiceHealthCard service="ai-copilot" title="AI Copilot" icon="code" />
+        <ServiceHealthCard service="ai-copilot" title="AI Copilot" icon="chat" />
       </div>
     </>
   );

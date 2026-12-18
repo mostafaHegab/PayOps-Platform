@@ -1,7 +1,7 @@
 {{- /*
 The ops console (values: opsConsole): nginx serving the landing page and React app, and forwarding
 /api/webhook-events, /api/ledger and /api/dead-letters to the webhook-api and ledger-worker
-Services, and /api/health/<service> to each service's /readyz (apps/ops-console/nginx). Reached only through the ops Ingress (ingress.yaml).
+Services, /api/v1/chat to ai-copilot, and /api/health/<service> to each service's /readyz (apps/ops-console/nginx). Reached only through the ops Ingress (ingress.yaml).
 
 Separate from deployment.yaml, which is shaped for the Node services (shared config,
 Secrets, APP_ENV, uid 1000, migrations): the console needs none of that. Rollout, spread,

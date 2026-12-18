@@ -7,7 +7,7 @@ One Deployment per entry in .Values.services.
   queue: RabbitMQ hands each message to one of them, so two events of the same
   transaction can be handled at the same time or out of order, so handlers must stay
   idempotent and status must never move backwards (CLAUDE.md domain rules).
-- ai-copilot (Python) is a stub; nothing routes to it from outside the cluster yet.
+- ai-copilot (Python) is a stub; reached only through the ops console (chat, readiness).
 
 The env, security and label blocks are repeated in migration-job.yaml: keep them in step.
 */}}

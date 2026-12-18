@@ -4,6 +4,7 @@ const paths = {
   home: 'M4 11l8-7 8 7M6 9.5V20h12V9.5M10 20v-6h4v6',
   inbox: 'M3 13h5l1.5 3h5L16 13h5M5 5h14l2 8v6H3v-6l2-8z',
   ledger: 'M5 4h11l3 3v13H5zM9 9h6M9 13h6M9 17h4',
+  chat: 'M4 5h16v11H10l-4 4v-4H4zM8 9h8M8 12h5',
   pulse: 'M3 12h4l3-7 4 14 3-7h4',
   card: 'M3 6h18v12H3zM3 10h18M7 15h3',
   code: 'M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14',

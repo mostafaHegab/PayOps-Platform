@@ -15,7 +15,7 @@ It is a learning project, built in phases over a 32-week roadmap. All data is sy
 | ---------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------- |
 | Webhook API (NestJS)         | `services/webhook-api/`   | Signed ingestion, deduplicated storage, RabbitMQ publishing; ops endpoints (list, create, replay) |
 | Ledger worker (NestJS)       | `services/ledger-worker/` | Double-entry postings, retry queue, DLQ; ops endpoints (transactions, balances, dead letters)     |
-| Ops console (React)          | `apps/ops-console/`       | Landing page (`/`), webhook events (with replay), ledger and health pages; others planned         |
+| Ops console (React)          | `apps/ops-console/`       | Landing page (`/`), webhook events (with replay), ledger, chat and health pages; others planned   |
 | AI Copilot (Python, FastAPI) | `services/ai-copilot/`    | Skeleton: health probes and a stub chat endpoint; the rest planned (Phases 3 and 5)               |
 | Wallet service (NestJS)      | `services/wallet/`        | Planned (Phase 4)                                                                                 |
 
@@ -111,6 +111,15 @@ The sidebar's **Ledger Accounts** group has three pages:
 
 `/dashboard/ledger-accounts` itself redirects to Merchants.
 
+**AI Copilot** (`/dashboard/copilot`) is a chat with the AI Copilot service. The service is a stub, so
+every message gets the same placeholder answer.
+
+- Enter sends and Shift+Enter starts a new line, one message at a time, up to 4000 characters.
+- If sending fails, the message goes back into the box.
+- Each message is sent on its own, without the earlier ones. The chat isn't stored: leaving or
+  reloading the page, or **New chat**, clears it.
+- Planned: streaming, citations, approval cards and feedback.
+
 **Services Health** (`/dashboard/services-health`) has a card for the webhook API, the ledger worker
 and the AI Copilot, from each service's `/readyz`:
 
@@ -122,8 +131,8 @@ and the AI Copilot, from each service's `/readyz`:
 - On Kubernetes, a service whose pods are all not ready shows as Unreachable, not as Not ready: its
   Service stops sending requests to them.
 
-`pnpm dev ops-console` forwards `/api/webhook-events`, `/api/ledger`, `/api/dead-letters` and
-`/api/health/<service>` to the services on ports 3000, 3001 and 8000 (`vite.config.ts`; override with
+`pnpm dev ops-console` forwards `/api/webhook-events`, `/api/ledger`, `/api/dead-letters`,
+`/api/v1/chat` and `/api/health/<service>` to the services on ports 3000, 3001 and 8000 (`vite.config.ts`; override with
 `WEBHOOK_API_URL`, `LEDGER_WORKER_URL` and `AI_COPILOT_URL`), so the console calls its own origin, as it does behind nginx.
 
 Swagger UI is at `/docs` on each service when `APP_ENV` is `local`, `development` or `staging`.
@@ -255,15 +264,16 @@ docker build -f apps/ops-console/Dockerfile -t payops/ops-console .
 
 nginx (`apps/ops-console/nginx/`) gives the browser a single origin:
 
-| Path                                     | Goes to                                                                                                          |
-| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `/api/webhook-events/**`                 | `WEBHOOK_API_URL` (default `http://webhook-api:3000`), without `/api`                                            |
-| `/api/ledger/**`, `/api/dead-letters/**` | `LEDGER_WORKER_URL` (default `http://ledger-worker:3001`), without `/api`                                        |
-| `/api/health/<service>`                  | `/readyz` of `webhook-api`, `ledger-worker` or `ai-copilot` (`AI_COPILOT_URL`, default `http://ai-copilot:8000`) |
-| any other `/api/**`                      | 404: `/metrics`, `/healthz`, `/webhooks` and the AI Copilot's chat are never exposed                             |
-| `/healthz`, `/readyz`                    | nginx's own probes                                                                                               |
-| `/dashboard`, `/dashboard/**`            | the React app, `dashboard/index.html` (client-side routes)                                                       |
-| everything else                          | the landing page at `/`, or a built file; otherwise 404                                                          |
+| Path                                     | Goes to                                                                   |
+| ---------------------------------------- | ------------------------------------------------------------------------- |
+| `/api/webhook-events/**`                 | `WEBHOOK_API_URL` (default `http://webhook-api:3000`), without `/api`     |
+| `/api/ledger/**`, `/api/dead-letters/**` | `LEDGER_WORKER_URL` (default `http://ledger-worker:3001`), without `/api` |
+| `/api/v1/chat`                           | `AI_COPILOT_URL` (default `http://ai-copilot:8000`), path unchanged       |
+| `/api/health/<service>`                  | `/readyz` of `webhook-api`, `ledger-worker` or `ai-copilot`               |
+| any other `/api/**`                      | 404: `/metrics`, `/healthz` and `/webhooks` are never exposed             |
+| `/healthz`, `/readyz`                    | nginx's own probes                                                        |
+| `/dashboard`, `/dashboard/**`            | the React app, `dashboard/index.html` (client-side routes)                |
+| everything else                          | the landing page at `/`, or a built file; otherwise 404                   |
 
 - The defaults are the Compose service names and the Kubernetes Service names, so neither
   sets them. nginx resolves them once at startup and exits if they don't resolve.
@@ -522,8 +532,9 @@ config.POSTGRES_HOST=...`; everything after `--` goes to `helm upgrade`. Planned
   serving; the rollout fails after 180 s, `helm upgrade --wait` fails, and the deploy script's
   `--rollback-on-failure` returns to the previous release. The Service spreads requests over
   the ready webhook-api pods; the ledger-workers share the queue as competing consumers.
-- **ai-copilot** is deployed and autoscaled like them, but nothing outside the cluster can reach it:
-  no Ingress, and the console only reads its `/readyz`, because it has no authentication yet. Use
+- **ai-copilot** is deployed and autoscaled like them, but has no
+  Ingress: from outside, only its chat and `/readyz` are reachable, through the ops console, which is
+  on only locally. It has no authentication yet. For direct access, use
   `kubectl --context minikube -n payops port-forward svc/ai-copilot 8000:8000`. It sets
   `sharedConfig: false`, so it doesn't get the NestJS services' shared settings.
 - **Settings** are environment variables rendered into the pod template from the values
@@ -568,8 +579,8 @@ config.POSTGRES_HOST=...`; everything after `--` goes to `helm upgrade`. Planned
   first (pods use `ndots:5`).
 - **Ingress** is the only way in from outside, over HTTPS, on two hosts: the providers' host,
   path prefix `/webhooks` to webhook-api; and the ops host, everything to the ops console,
-  which serves the app and forwards `/api/webhook-events`, `/api/ledger` and
-  `/api/dead-letters`. `/api` isn't routed in the Ingress itself: GKE's load balancer can't
+  which serves the app and forwards `/api/webhook-events`, `/api/ledger`,
+  `/api/dead-letters` and `/api/v1/chat`. `/api` isn't routed in the Ingress itself: GKE's load balancer can't
   strip the prefix, and paths like `/ledger` would clash with the console's own routes.
   The services' `/healthz` and `/metrics` aren't reachable on either host; `/readyz` only on the ops
   host, as `/api/health/<service>` for the Services Health page. A separate ops host so it can get its own protection without

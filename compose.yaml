@@ -161,7 +161,7 @@ services:
     profiles: [app, ops-console]
     container_name: payops-ops-console
     # nginx serves the built app and forwards /api/webhook-events, /api/ledger and
-    # /api/dead-letters to the services by their Compose names, and /api/health/<service> to
+    # /api/dead-letters and /api/v1/chat to the services by their Compose names, and /api/health/<service> to
     # each one's /readyz. These are the image's
     # defaults, written out so the wiring is visible here.
     environment:
@@ -176,7 +176,7 @@ services:
         condition: service_healthy
       ledger-worker:
         condition: service_healthy
-      # Started is enough for its name to resolve: only the health page uses it, so a broken
+      # Started is enough for its name to resolve: only the chat and health pages use it, so a broken
       # AI Copilot must not keep the console down.
       ai-copilot:
         condition: service_started

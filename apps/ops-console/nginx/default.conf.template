@@ -60,6 +60,11 @@ server {
     proxy_pass ${LEDGER_WORKER_URL};
     include /etc/nginx/snippets/proxy.conf;
   }
+  # The AI Copilot's chat. No rewrite: the service's own path starts with /api.
+  location = /api/v1/chat {
+    proxy_pass ${AI_COPILOT_URL};
+    include /etc/nginx/snippets/proxy.conf;
+  }
   # Readiness of each service, for the console's Services Health page. Exact paths to /readyz
   # only: it names the dependencies and says up or down, no error details.
   location = /api/health/webhook-api {
@@ -77,8 +82,8 @@ server {
     proxy_pass ${AI_COPILOT_URL};
     include /etc/nginx/snippets/proxy.conf;
   }
-  # Anything else under /api (/api/metrics, /api/healthz, /api/webhooks, the AI Copilot's chat)
-  # is not forwarded: metrics stay internal, and providers use their own host.
+  # Anything else under /api (/api/metrics, /api/healthz, /api/webhooks) is not forwarded:
+  # metrics stay internal, and providers use their own host.
   location ^~ /api/ {
     default_type application/json;
     return 404 '{"statusCode":404,"message":"Not Found"}';
