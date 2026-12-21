@@ -1,4 +1,12 @@
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from 'react';
 import { Button } from '../../components/ui/Button';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { Spinner } from '../../components/ui/Spinner';
@@ -6,6 +14,10 @@ import { Toast } from '../../components/ui/Toast';
 import { getErrorMessage } from '../../lib/api';
 import { MAX_MESSAGE_LENGTH, sendMessage } from './api';
 import styles from './CopilotPage.module.css';
+
+// Its own chunk (react-markdown + remark-gfm, ~50 kB gzipped), downloaded with the first answer,
+// so the other dashboard pages don't load it. Until then the answer shows as plain text.
+const Markdown = lazy(() => import('./Markdown').then((module) => ({ default: module.Markdown })));
 
 interface ChatMessage {
   from: 'user' | 'copilot';
@@ -70,7 +82,7 @@ export function CopilotPage() {
     <>
       <PageHeader
         title="AI Copilot"
-        description="In development: it gives the same placeholder answer to every message."
+        description="Ask anything. Each message is answered on its own, by a Claude model."
       >
         <Button disabled={sending || messages.length === 0} onClick={() => setMessages([])}>
           New chat
@@ -83,12 +95,18 @@ export function CopilotPage() {
           {messages.length === 0 && (
             <p className={styles.empty}>Each message is answered on its own, without the others.</p>
           )}
-          {/* Messages are only added at the end, so the index is a stable key. The text is
-              rendered as text, never as HTML. */}
+          {/* Messages are only added at the end, so the index is a stable key. Answers are
+              Markdown (never raw HTML, see Markdown); the user's own text is shown as typed. */}
           {messages.map((message, index) => (
             <div key={index} className={`${styles.message} ${styles[message.from]}`}>
               <span className={styles.sender}>{message.from === 'user' ? 'You' : 'Copilot'}</span>
-              {message.text}
+              {message.from === 'copilot' ? (
+                <Suspense fallback={message.text}>
+                  <Markdown text={message.text} />
+                </Suspense>
+              ) : (
+                message.text
+              )}
             </div>
           ))}
           {sending && <Spinner />}

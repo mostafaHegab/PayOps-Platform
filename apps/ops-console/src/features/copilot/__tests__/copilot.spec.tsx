@@ -67,11 +67,42 @@ it('shows an error and puts the message back when sending fails', async () => {
   await screen.findByText('An answer');
 });
 
-it('shows an answer as text, not as HTML', async () => {
-  sendMessage.mockResolvedValueOnce('<img src="x">');
+it('renders Markdown in an answer', async () => {
+  sendMessage.mockResolvedValueOnce(
+    '## Steps\n\n1. **Check** the `status`\n2. Retry\n\n| Code | Meaning |\n| --- | --- |\n| 51 | Declined |',
+  );
   await userEvent.type(input(), 'hello{Enter}');
-  await screen.findByText('<img src="x">');
-  expect(document.querySelector('img')).toBeNull();
+  expect(await screen.findByRole('heading', { name: 'Steps' })).toBeTruthy();
+  expect(screen.getAllByRole('listitem')).toHaveLength(2);
+  expect(screen.getByText('Check').tagName).toBe('STRONG');
+  expect(screen.getByText('status').tagName).toBe('CODE');
+  expect(screen.getByRole('cell', { name: 'Declined' })).toBeTruthy();
+});
+
+it('shows the user message as typed, not as Markdown', async () => {
+  await userEvent.type(input(), '**bold**{Enter}');
+  await screen.findByText('An answer');
+  expect(screen.getByText('**bold**')).toBeTruthy();
+});
+
+it('never renders raw HTML or images from an answer', async () => {
+  sendMessage.mockResolvedValueOnce(
+    'before <img src="x" onerror="alert(1)"> <script>alert(1)</script> after\n\n![a chart](https://example.com/c.png)',
+  );
+  await userEvent.type(input(), 'hello{Enter}');
+  await screen.findByText(/before/);
+  expect(document.querySelector('img, script')).toBeNull();
+  expect(screen.getByText('a chart')).toBeTruthy();
+});
+
+it('opens links in a new tab and drops javascript: URLs', async () => {
+  sendMessage.mockResolvedValueOnce('[docs](https://example.com) and [bad](javascript:alert(1))');
+  await userEvent.type(input(), 'hello{Enter}');
+  const docs = await screen.findByRole<HTMLAnchorElement>('link', { name: 'docs' });
+  expect(docs.href).toBe('https://example.com/');
+  expect(docs.target).toBe('_blank');
+  expect(docs.rel).toBe('noopener noreferrer');
+  expect(screen.getByText('bad').getAttribute('href') ?? '').not.toContain('javascript');
 });
 
 it('clears the messages on New chat', async () => {

@@ -115,6 +115,11 @@ The sidebar's **Ledger Accounts** group has three pages:
 **AI Copilot** (`/dashboard/copilot`) is a chat with the AI Copilot service, which sends each message to
 a Claude model and shows its answer.
 
+- Answers are rendered as Markdown (with GitHub's tables, strikethrough and task lists); your own
+  messages are shown as typed. Raw HTML in an answer is dropped, images show only their alt text,
+  `javascript:` links are removed, and other links open in a new tab. The Markdown renderer is a
+  separate chunk, downloaded with the first answer.
+
 - Enter sends and Shift+Enter starts a new line, one message at a time, up to 4000 characters.
 - If sending fails, the message goes back into the box.
 - Each message is sent on its own, without the earlier ones. The chat isn't stored: leaving or

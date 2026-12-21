@@ -1,0 +1,110 @@
+/* Markdown inside a chat bubble: compact spacing, nothing wider than the bubble. */
+.markdown {
+  white-space: normal; /* the bubble's pre-wrap would add blank lines between blocks */
+  line-height: 1.5;
+}
+
+.markdown > :first-child {
+  margin-top: 0;
+}
+
+.markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.markdown p,
+.markdown ul,
+.markdown ol,
+.markdown pre,
+.markdown blockquote,
+.markdown table {
+  margin: 0 0 10px;
+}
+
+.markdown h1,
+.markdown h2,
+.markdown h3,
+.markdown h4 {
+  margin: 14px 0 6px;
+  color: var(--color-heading);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.markdown h1 {
+  font-size: 18px;
+}
+
+.markdown ul,
+.markdown ol {
+  padding-left: 22px;
+}
+
+.markdown li + li {
+  margin-top: 2px;
+}
+
+/* Task lists (- [ ] / - [x]): the checkbox replaces the bullet. */
+.markdown li:has(> input[type='checkbox']) {
+  list-style: none;
+}
+
+.markdown a {
+  color: var(--color-accent);
+}
+
+.markdown code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--color-bg);
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+
+/* Code blocks scroll sideways instead of widening the bubble. */
+.markdown pre {
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-small);
+  background: var(--color-bg);
+  overflow-x: auto;
+}
+
+.markdown pre code {
+  padding: 0;
+  background: none;
+  white-space: pre;
+}
+
+.markdown blockquote {
+  padding-left: 12px;
+  border-left: 3px solid var(--color-border);
+  color: var(--color-text);
+}
+
+/* Tables scroll sideways too (display: block lets overflow work on a table). */
+.markdown table {
+  display: block;
+  max-width: 100%;
+  border-collapse: collapse;
+  overflow-x: auto;
+  font-size: 14px;
+}
+
+.markdown th,
+.markdown td {
+  padding: 4px 10px;
+  border: 1px solid var(--color-border);
+  text-align: left;
+}
+
+.markdown th {
+  background: var(--color-bg);
+  font-weight: 600;
+}
+
+.markdown hr {
+  margin: 12px 0;
+  border: 0;
+  border-top: 1px solid var(--color-border);
+}
