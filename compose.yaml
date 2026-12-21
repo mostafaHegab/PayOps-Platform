@@ -136,7 +136,12 @@ services:
     image: payops/ai-copilot:local
     profiles: [app, ai-copilot]
     container_name: payops-ai-copilot
-    # No .env and no depends_on: it has no secrets and uses no infrastructure yet.
+    # No depends_on: it uses no infrastructure yet. Same settings file as `uv run fastapi dev`
+    # (copy it from .env.example), for ANTHROPIC_API_KEY; optional, as without a key only the
+    # chat fails (502). Not in `environment`: a value there would override the file's.
+    env_file:
+      - path: services/ai-copilot/.env
+        required: false
     environment:
       APP_ENV: local
       PORT: 8000
@@ -145,11 +150,13 @@ services:
     healthcheck:
       <<: *node-healthcheck
       # python:slim has no curl/wget either. urlopen raises (exit code 1) on an error status.
+      # /healthz, not /readyz: readiness calls the Anthropic API, so without a key (or offline)
+      # the container would be unhealthy and `pnpm compose:up --wait` would fail.
       test:
         - CMD
         - python
         - -c
-        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=2)"
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2)"
     restart: unless-stopped
 
   ops-console:

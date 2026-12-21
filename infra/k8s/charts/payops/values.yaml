@@ -14,8 +14,8 @@ global:
     registry: ''
     tag: ''
     pullPolicy: IfNotPresent
-  # Not created by this chart (kept out of git): database passwords, RabbitMQ credentials and
-  # the webhook signing secret. Locally created with kubectl (README); on GCP synced from
+  # Not created by this chart (kept out of git): database passwords, RabbitMQ credentials,
+  # the webhook signing secret and the Anthropic API key. Locally created with kubectl (README); on GCP synced from
   # Secret Manager (planned).
   secretName: payops-secrets
   # Spread each service's pods over zones as well as nodes. Needs nodes labelled with
@@ -117,11 +117,13 @@ services:
         limits: { memory: 768Mi }
 
   # Python (FastAPI). Reached only through the ops console (its chat and /readyz), which is on
-  # only locally. No authentication yet: add it before the console is enabled elsewhere, and
-  # before the chat calls a paid model. A stub so far, so no secrets, database or migrations.
+  # only locally. No authentication yet, and the chat calls a paid model (Anthropic API): add
+  # authentication before the console is enabled anywhere but local. No database or migrations.
   ai-copilot:
     port: 8000
     sharedConfig: false
+    secretEnv:
+      ANTHROPIC_API_KEY: anthropic-api-key
     preStopSleepSeconds: 5
     resources:
       requests: { cpu: 100m, memory: 128Mi }
