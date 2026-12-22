@@ -123,6 +123,12 @@ a Claude model and shows its answer. Conversations are saved.
   message, so there are no empty ones; the model then titles it from that message, and it
   appears at the top of the list. Sending in an old conversation continues it (the model sees its
   last 20 turns) and moves it to the top.
+- Each conversation in the list has **Rename** and **Delete** buttons, shown on hover, on keyboard
+  focus and on the open conversation. Rename turns the title into a text box: Enter or leaving
+  the box saves (up to 80 characters), Escape cancels, and the conversation keeps its place in
+  the list. Delete asks first, then deletes the conversation and all its messages for good;
+  deleting the open one goes back to a new chat. Neither is possible on a conversation while a
+  message is being sent in it.
 
 - Answers are rendered as Markdown (with GitHub's tables, strikethrough and task lists); your own
   messages are shown as typed. Raw HTML in an answer is dropped, images show only their alt text,
@@ -955,21 +961,26 @@ uv run pytest -m integration             # the repository against the real datab
 uv run ruff check . && uv run mypy .
 ```
 
-| Endpoint                                   | Response                                                                                                       |
-| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
-| `GET /healthz`                             | `200 {"status":"ok"}` while the process is up                                                                  |
-| `GET /readyz`                              | `200 {"status":"ok","checks":{"postgres":"up","anthropic":"up"}}`; `503` `"unavailable"` if either is `"down"` |
-| `GET /api/v1/conversations`                | `200 {"items":[conversation],"nextCursor":...}`, the most recently active first                                |
-| `POST /api/v1/conversations`               | `201 {"conversation":...,"messages":[user, answer]}`: starts a conversation with its first message             |
-| `GET /api/v1/conversations/{id}`           | `200` the conversation (`id`, `title`, `createdAt`, `lastMessageAt`); `404` if unknown                         |
-| `GET /api/v1/conversations/{id}/messages`  | `200 {"items":[message],"nextCursor":...}`, newest first; `404` if unknown                                     |
-| `POST /api/v1/conversations/{id}/messages` | `201` as for starting one: continues it; `404` if unknown                                                      |
+| Endpoint                                   | Response                                                                                                                    |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| `GET /healthz`                             | `200 {"status":"ok"}` while the process is up                                                                               |
+| `GET /readyz`                              | `200 {"status":"ok","checks":{"postgres":"up","anthropic":"up"}}`; `503` `"unavailable"` if either is `"down"`              |
+| `GET /api/v1/conversations`                | `200 {"items":[conversation],"nextCursor":...}`, the most recently active first                                             |
+| `POST /api/v1/conversations`               | `201 {"conversation":...,"messages":[user, answer]}`: starts a conversation with its first message                          |
+| `GET /api/v1/conversations/{id}`           | `200` the conversation (`id`, `title`, `createdAt`, `lastMessageAt`); `404` if unknown                                      |
+| `GET /api/v1/conversations/{id}/messages`  | `200 {"items":[message],"nextCursor":...}`, newest first; `404` if unknown                                                  |
+| `POST /api/v1/conversations/{id}/messages` | `201` as for starting one: continues it; `404` if unknown                                                                   |
+| `PATCH /api/v1/conversations/{id}`         | `200` the conversation: renames it with `{"title":"..."}` (1 to 80 characters after trimming, else `422`); `404` if unknown |
+| `DELETE /api/v1/conversations/{id}`        | `204`: deletes the conversation and its messages (`ON DELETE CASCADE`), for good; `404` if unknown                          |
 
 - **Lists** take `limit` (1 to 100; 20 conversations, 30 messages by default) and `cursor` (a
-  previous page's `nextCursor`, null on the last page; an unknown one is a `400`). Keyset
+  previous page's `nextCursor`, null on the last page; a malformed one is a `400`). Keyset
   pagination: conversations by `(last_message_at, id)`, messages by their insert order (`seq`), so
-  a deep page costs the same as the first. Continuing a conversation moves it to the top, so one
-  can appear on two pages while you page; the console merges them by id.
+  a deep page costs the same as the first. A conversation cursor holds the last row's
+  `(last_message_at, id)`, a position, so it still works after that conversation is deleted or
+  continued; a message cursor holds the last message's id (one from another conversation is a
+  `400`). Continuing a conversation moves it to the top, so one can appear on two pages while
+  you page; the console merges them by id. Renaming doesn't move it.
 - **Sending** takes `{"message":"..."}`, 1 to 4000 characters after trimming (else `422`). The model
   gets the conversation's last 40 messages (20 turns) as history, then the message. A new
   conversation gets its title from a second model call made at the same time as the answer (the
@@ -1016,7 +1027,7 @@ volume, so run the SQL above in the postgres pod
 `/openapi.json` are off in `pre-production` and `production`.
 
 Planned: `/metrics`, JSON logs with `correlation_id`, authentication (then conversations per user
-and tenant), PII masking, a system prompt, deleting and renaming conversations, and the Copilot's
+and tenant), PII masking, a system prompt, and the Copilot's
 retrieval and tools.
 
 ## Domain rules

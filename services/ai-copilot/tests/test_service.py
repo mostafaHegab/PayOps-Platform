@@ -56,6 +56,8 @@ class FakeRepository:
         self.added: list[tuple[uuid.UUID, str, str]] = []
         self.history_limits: list[int] = []
         self.deleted_before_save = False
+        self.renamed: list[tuple[uuid.UUID, str]] = []
+        self.deletes: list[uuid.UUID] = []
 
     async def get_conversation(self, conversation_id: uuid.UUID) -> Conversation | None:
         return self.conversation
@@ -84,6 +86,21 @@ class FakeRepository:
             make_message(self.conversation, MessageRole.USER, user_text, 3),
             make_message(self.conversation, MessageRole.ASSISTANT, answer, 4),
         )
+
+    async def rename_conversation(
+        self, conversation_id: uuid.UUID, title: str
+    ) -> Conversation | None:
+        self.renamed.append((conversation_id, title))
+        if self.conversation is None:
+            return None
+        self.conversation.title = title
+        return self.conversation
+
+    async def delete_conversation(self, conversation_id: uuid.UUID) -> bool:
+        self.deletes.append(conversation_id)
+        existed = self.conversation is not None
+        self.conversation = None
+        return existed
 
 
 def _service() -> tuple[ConversationService, FakeRepository, FakeCopilot]:
@@ -208,3 +225,37 @@ def test_reply_to_a_conversation_deleted_meanwhile_is_not_found() -> None:
 
     with pytest.raises(ConversationNotFoundError):
         asyncio.run(service.reply(repository.conversation.id, "hi"))
+
+
+def test_rename_returns_the_renamed_conversation() -> None:
+    service, repository, _ = _service()
+    repository.conversation = make_conversation(title="Old")
+
+    renamed = asyncio.run(service.rename(repository.conversation.id, "New"))
+
+    assert renamed.title == "New"
+    assert repository.renamed == [(renamed.id, "New")]
+
+
+def test_rename_an_unknown_conversation_is_not_found() -> None:
+    service, _, _ = _service()
+
+    with pytest.raises(ConversationNotFoundError):
+        asyncio.run(service.rename(uuid.uuid4(), "New"))
+
+
+def test_delete_removes_the_conversation() -> None:
+    service, repository, _ = _service()
+    conversation = make_conversation()
+    repository.conversation = conversation
+
+    asyncio.run(service.delete(conversation.id))
+
+    assert repository.deletes == [conversation.id]
+
+
+def test_delete_an_unknown_conversation_is_not_found() -> None:
+    service, _, _ = _service()
+
+    with pytest.raises(ConversationNotFoundError):
+        asyncio.run(service.delete(uuid.uuid4()))

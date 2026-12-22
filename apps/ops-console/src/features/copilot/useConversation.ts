@@ -1,7 +1,13 @@
-import axios from 'axios';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getErrorMessage } from '../../lib/api';
-import { getConversation, listMessages, type Conversation, type Message, type Turn } from './api';
+import {
+  getConversation,
+  isNotFound,
+  listMessages,
+  type Conversation,
+  type Message,
+  type Turn,
+} from './api';
 
 export interface ConversationState {
   /** The open conversation; null on a new chat, or before it has loaded. */
@@ -21,6 +27,8 @@ export interface ConversationState {
   loadOlder: () => void;
   /** Shows a saved turn: the first one of a new conversation, or the next one. */
   addTurn: (turn: Turn) => void;
+  /** Shows a conversation's new details (a rename), if it is the open one. */
+  updateConversation: (conversation: Conversation) => void;
 }
 
 interface State {
@@ -97,7 +105,7 @@ export function useConversation(id: string | undefined): ConversationState {
       })
       .catch((err: unknown) => {
         if (!active) return;
-        const notFound = axios.isAxiosError(err) && err.response?.status === 404;
+        const notFound = isNotFound(err);
         setState((s) => ({
           ...s,
           loading: false,
@@ -155,6 +163,10 @@ export function useConversation(id: string | undefined): ConversationState {
     }));
   }, []);
 
+  const updateConversation = useCallback((conversation: Conversation) => {
+    setState((s) => (s.forId === conversation.id ? { ...s, conversation } : s));
+  }, []);
+
   return {
     conversation: current.conversation,
     messages: current.messages,
@@ -165,5 +177,6 @@ export function useConversation(id: string | undefined): ConversationState {
     error: current.error,
     loadOlder,
     addTurn,
+    updateConversation,
   };
 }

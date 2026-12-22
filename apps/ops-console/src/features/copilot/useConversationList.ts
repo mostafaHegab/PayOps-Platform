@@ -14,6 +14,10 @@ export interface ConversationList {
   loadMore: () => void;
   /** Puts a conversation at the top: a new one, or one that just got a message. */
   moveToTop: (conversation: Conversation) => void;
+  /** Shows a conversation's new details where it is (a rename doesn't move it). */
+  replace: (conversation: Conversation) => void;
+  /** Takes a deleted conversation out. */
+  remove: (id: string) => void;
 }
 
 /**
@@ -65,5 +69,15 @@ export function useConversationList(): ConversationList {
     setItems((current) => [conversation, ...current.filter((item) => item.id !== conversation.id)]);
   }, []);
 
-  return { items, loading, hasMore, error, loadMore, moveToTop };
+  const replace = useCallback((conversation: Conversation) => {
+    setItems((current) =>
+      current.map((item) => (item.id === conversation.id ? conversation : item)),
+    );
+  }, []);
+
+  const remove = useCallback((id: string) => {
+    setItems((current) => current.filter((item) => item.id !== id));
+  }, []);
+
+  return { items, loading, hasMore, error, loadMore, moveToTop, replace, remove };
 }

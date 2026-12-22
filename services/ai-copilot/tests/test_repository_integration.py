@@ -167,12 +167,76 @@ def test_conversations_are_paginated_newest_first() -> None:
 
 
 @pytest.mark.parametrize(
-    "cursor", ["not-base64!", encode_cursor(uuid.uuid4())], ids=["malformed", "unknown"]
+    "cursor", ["not-base64!", encode_cursor(uuid.uuid4())], ids=["malformed", "an id cursor"]
 )
 def test_a_bad_conversation_cursor_is_rejected(cursor: str) -> None:
     async def test(db: Database) -> None:
         with pytest.raises(InvalidCursorError):
             await db.repository.list_conversations(limit=2, cursor=cursor)
+
+    run(test)
+
+
+def test_the_next_page_still_works_after_its_cursor_row_is_deleted() -> None:
+    async def test(db: Database) -> None:
+        first, second, third = [await db.start(f"page {n}") for n in range(3)]
+        page = await db.repository.list_conversations(limit=2, cursor=None)
+        assert page.items[-1].id == second.conversation.id
+
+        # The last conversation of the page (the one the cursor was made from) is deleted.
+        assert await db.repository.delete_conversation(second.conversation.id)
+
+        next_page = await db.repository.list_conversations(limit=2, cursor=page.next_cursor)
+        assert next_page.items[0].id == first.conversation.id
+
+    run(test)
+
+
+def test_rename_changes_the_title_but_not_the_place_in_the_list() -> None:
+    async def test(db: Database) -> None:
+        older = await db.start("older")
+        newer = await db.start("newer")
+
+        renamed = await db.repository.rename_conversation(older.conversation.id, "Renamed")
+
+        assert renamed is not None
+        assert renamed.title == "Renamed"
+        assert renamed.last_message_at == older.conversation.last_message_at
+        page = await db.repository.list_conversations(limit=2, cursor=None)
+        assert [c.id for c in page.items] == [newer.conversation.id, older.conversation.id]
+
+    run(test)
+
+
+def test_rename_a_missing_conversation_returns_none() -> None:
+    async def test(db: Database) -> None:
+        assert await db.repository.rename_conversation(uuid.uuid4(), "New") is None
+
+    run(test)
+
+
+def test_delete_removes_the_conversation_and_its_messages() -> None:
+    async def test(db: Database) -> None:
+        start = await db.start("to delete")
+        await db.repository.add_turn(start.conversation.id, "more", "ok")
+
+        assert await db.repository.delete_conversation(start.conversation.id) is True
+
+        assert await db.repository.get_conversation(start.conversation.id) is None
+        assert await db.messages(start.conversation.id) == []
+        # Already gone: nothing to delete the second time.
+        assert await db.repository.delete_conversation(start.conversation.id) is False
+
+    run(test)
+
+
+def test_a_turn_saved_after_a_delete_saves_nothing() -> None:
+    async def test(db: Database) -> None:
+        start = await db.start("deleted while answering")
+        await db.repository.delete_conversation(start.conversation.id)
+
+        assert await db.repository.add_turn(start.conversation.id, "late", "answer") is None
+        assert await db.messages(start.conversation.id) == []
 
     run(test)
 

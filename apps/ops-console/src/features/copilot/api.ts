@@ -1,7 +1,11 @@
+import axios from 'axios';
 import { api } from '../../lib/api';
 
 /** The service's limit for one message. */
 export const MAX_MESSAGE_LENGTH = 4000;
+
+/** The service's limit for a title (the same as for the model's titles). */
+export const MAX_TITLE_LENGTH = 80;
 
 /** Page sizes: a screenful of conversations, and of messages. */
 export const CONVERSATIONS_PAGE_SIZE = 20;
@@ -38,6 +42,11 @@ export interface Turn {
 
 const BASE = '/v1/conversations';
 
+/** The request failed because the conversation doesn't exist (deleted, or a wrong link). */
+export function isNotFound(error: unknown): boolean {
+  return axios.isAxiosError(error) && error.response?.status === 404;
+}
+
 /** Conversations, the most recently active first. */
 export async function listConversations(cursor: string | null): Promise<Page<Conversation>> {
   const response = await api.get<Page<Conversation>>(BASE, {
@@ -72,4 +81,15 @@ export async function sendMessage(id: string, message: string): Promise<Turn> {
     message,
   });
   return response.data;
+}
+
+/** Gives a conversation a new title. Its place in the list doesn't change. */
+export async function renameConversation(id: string, title: string): Promise<Conversation> {
+  const response = await api.patch<Conversation>(`${BASE}/${encodeURIComponent(id)}`, { title });
+  return response.data;
+}
+
+/** Deletes a conversation and all its messages, for good. */
+export async function deleteConversation(id: string): Promise<void> {
+  await api.delete(`${BASE}/${encodeURIComponent(id)}`);
 }

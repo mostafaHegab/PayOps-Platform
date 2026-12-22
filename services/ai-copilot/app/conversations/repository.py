@@ -3,14 +3,18 @@
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
 
-from sqlalchemy import ScalarSelect, Select, exists, func, insert, select, tuple_, update
+from sqlalchemy import Select, delete, exists, func, insert, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-from sqlalchemy.orm import InstrumentedAttribute
 
 from app.conversations.models import Conversation, Message, MessageRole
-from app.pagination import InvalidCursorError, decode_cursor, encode_cursor
+from app.pagination import (
+    InvalidCursorError,
+    decode_cursor,
+    decode_position_cursor,
+    encode_cursor,
+    encode_position_cursor,
+)
 
 
 @dataclass(frozen=True)
@@ -41,30 +45,26 @@ class ConversationRepository:
     async def list_conversations(self, limit: int, cursor: str | None) -> Page[Conversation]:
         """List conversations, the most recently active first, one page at a time.
 
-        Keyset pagination: `(last_message_at, id) < (the cursor row's)`, served by the
+        Keyset pagination: `(last_message_at, id) < the cursor's`, served by the
         (last_message_at DESC, id DESC) index, so a page costs the same however deep it is (an
         OFFSET would read and skip every earlier row). id breaks ties between equal times.
 
-        last_message_at changes when a conversation is continued, so one continued while a
-        client pages can move above the cursor (not shown again on this pass) or appear on two
-        pages. Clients dedupe by id.
+        The cursor carries the last row's sort values, not just its id: rows move (continued)
+        and disappear (deleted), and a cursor that had to look its row up would then point at
+        nothing (deleted) or at the top of the list (continued). As a position it stays valid.
+        A conversation continued while a client pages moves above the cursor (not shown again
+        on this pass); clients dedupe by id, as a moved one can also come back on a later page.
 
         :param limit: Page size.
         :param cursor: The previous page's next_cursor, or None for the first page.
         :returns: The page.
-        :raises InvalidCursorError: The cursor is malformed or points at no conversation.
+        :raises InvalidCursorError: The cursor is malformed.
         """
         query = select(Conversation)
-        cursor_id = decode_cursor(cursor) if cursor is not None else None
-        if cursor_id is not None:
-            # The cursor carries only the id; its sort values are looked up here, in SQL (two
-            # primary-key lookups), so a client can't send made-up times.
-            def of_cursor(column: InstrumentedAttribute[Any]) -> ScalarSelect[Any]:
-                return select(column).where(Conversation.id == cursor_id).scalar_subquery()
-
+        if cursor is not None:
+            at, cursor_id = decode_position_cursor(cursor)
             query = query.where(
-                tuple_(Conversation.last_message_at, Conversation.id)
-                < tuple_(of_cursor(Conversation.last_message_at), of_cursor(Conversation.id))
+                tuple_(Conversation.last_message_at, Conversation.id) < (at, cursor_id)
             )
         query = query.order_by(Conversation.last_message_at.desc(), Conversation.id.desc())
         # One extra row tells whether there is a next page, without a COUNT.
@@ -72,11 +72,7 @@ class ConversationRepository:
 
         async with self._sessions() as session:
             rows = list((await session.scalars(query)).all())
-            if not rows and cursor_id is not None:
-                await _check_cursor(
-                    session, select(Conversation.id).where(Conversation.id == cursor_id)
-                )
-        return _page(rows, limit, lambda row: row.id)
+        return _page(rows, limit, lambda row: encode_position_cursor(row.last_message_at, row.id))
 
     async def get_conversation(self, conversation_id: uuid.UUID) -> Conversation | None:
         """Find one conversation.
@@ -122,7 +118,7 @@ class ConversationRepository:
                         Message.id == cursor_id, Message.conversation_id == conversation_id
                     ),
                 )
-        return _page(rows, limit, lambda row: row.id)
+        return _page(rows, limit, lambda row: encode_cursor(row.id))
 
     async def recent_messages(self, conversation_id: uuid.UUID, limit: int) -> list[Message]:
         """The newest messages of a conversation, oldest first: the history sent to the model.
@@ -203,6 +199,47 @@ class ConversationRepository:
             )
         return Turn(conversation, user_message, assistant_message)
 
+    async def rename_conversation(
+        self, conversation_id: uuid.UUID, title: str
+    ) -> Conversation | None:
+        """Change a conversation's title, keeping its place in the list.
+
+        last_message_at stays: a rename is not activity. One statement; session.begin()
+        commits it. If a turn is being saved at the same time, the UPDATE waits for that
+        turn's row lock, so neither change is lost.
+
+        :param conversation_id: The conversation.
+        :param title: The new title.
+        :returns: The renamed conversation, or None if there is none with this id.
+        """
+        async with self._sessions() as session, session.begin():
+            return (
+                await session.scalars(
+                    update(Conversation)
+                    .where(Conversation.id == conversation_id)
+                    .values(title=title)
+                    .returning(Conversation)
+                )
+            ).one_or_none()
+
+    async def delete_conversation(self, conversation_id: uuid.UUID) -> bool:
+        """Delete a conversation and its messages, for good.
+
+        The messages go with it through the foreign key (ON DELETE CASCADE), in the same
+        statement. A turn being saved at the same time either commits first (and is deleted
+        with the rest) or finds no conversation and saves nothing (add_turn returns None).
+
+        :param conversation_id: The conversation.
+        :returns: True if it existed.
+        """
+        async with self._sessions() as session, session.begin():
+            deleted = await session.scalar(
+                delete(Conversation)
+                .where(Conversation.id == conversation_id)
+                .returning(Conversation.id)
+            )
+        return deleted is not None
+
 
 async def _check_cursor(session: AsyncSession, cursor_row: Select[uuid.UUID]) -> None:
     """Tell an unknown cursor from a real last page.
@@ -244,9 +281,9 @@ async def _insert_turn(
     return user_message, assistant_message
 
 
-def _page[T](rows: list[T], limit: int, row_id: Callable[[T], uuid.UUID]) -> Page[T]:
+def _page[T](rows: list[T], limit: int, cursor_of: Callable[[T], str]) -> Page[T]:
     """Cut the extra row off and build the next cursor from the last row kept."""
     has_more = len(rows) > limit
     items = rows[:limit]
-    next_cursor = encode_cursor(row_id(items[-1])) if has_more and items else None
+    next_cursor = cursor_of(items[-1]) if has_more and items else None
     return Page(items, next_cursor)

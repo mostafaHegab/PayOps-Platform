@@ -15,7 +15,15 @@ import { PageHeader } from '../../components/ui/PageHeader';
 import { Spinner } from '../../components/ui/Spinner';
 import { Toast } from '../../components/ui/Toast';
 import { getErrorMessage } from '../../lib/api';
-import { MAX_MESSAGE_LENGTH, sendMessage, startConversation } from './api';
+import {
+  deleteConversation,
+  isNotFound,
+  MAX_MESSAGE_LENGTH,
+  renameConversation,
+  sendMessage,
+  startConversation,
+  type Conversation,
+} from './api';
 import { ConversationList } from './ConversationList';
 import { useConversation } from './useConversation';
 import { useConversationList } from './useConversationList';
@@ -95,6 +103,35 @@ export function CopilotPage() {
     }
   }
 
+  async function rename(conversation: Conversation, title: string) {
+    try {
+      const renamed = await renameConversation(conversation.id, title);
+      list.replace(renamed);
+      chat.updateConversation(renamed);
+    } catch (err) {
+      // Deleted meanwhile (another tab): take it out of the list too.
+      if (isNotFound(err)) list.remove(conversation.id);
+      setError(getErrorMessage(err));
+    }
+  }
+
+  async function remove(conversation: Conversation) {
+    try {
+      await deleteConversation(conversation.id);
+    } catch (err) {
+      // Not found: already deleted (another tab), which is what the user wanted.
+      if (!isNotFound(err)) {
+        setError(getErrorMessage(err));
+        return;
+      }
+    }
+    list.remove(conversation.id);
+    // The open one is gone: back to a new chat.
+    if (currentId.current === conversation.id) {
+      navigate('/copilot');
+    }
+  }
+
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); // the browser would reload the page
     void send();
@@ -126,7 +163,14 @@ export function CopilotPage() {
       </PageHeader>
 
       <div className={styles.layout}>
-        <ConversationList list={list} />
+        <ConversationList
+          list={list}
+          activeId={conversationId}
+          // Not while a message is sent in it: the answer would bring it back to the list.
+          busyId={sending ? conversationId : undefined}
+          onRename={rename}
+          onDelete={remove}
+        />
 
         <section className={styles.chat}>
           {/* role="log": screen readers announce new messages. tabIndex: scrolls by keyboard. */}

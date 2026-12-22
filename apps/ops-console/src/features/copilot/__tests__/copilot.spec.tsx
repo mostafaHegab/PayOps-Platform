@@ -16,12 +16,16 @@ vi.mock('../api', async (importOriginal) => ({
   listMessages: vi.fn(),
   startConversation: vi.fn(),
   sendMessage: vi.fn(),
+  renameConversation: vi.fn(),
+  deleteConversation: vi.fn(),
 }));
 const listConversations = vi.mocked(api.listConversations);
 const getConversation = vi.mocked(api.getConversation);
 const listMessages = vi.mocked(api.listMessages);
 const startConversation = vi.mocked(api.startConversation);
 const sendMessage = vi.mocked(api.sendMessage);
+const renameConversation = vi.mocked(api.renameConversation);
+const deleteConversation = vi.mocked(api.deleteConversation);
 
 const conversation = (id: string, title: string): Conversation => ({
   id,
@@ -267,6 +271,159 @@ it('shows an answer in the list but not in another chat the user opened meanwhil
   await waitFor(() => expect(titles()[0]).toBe('Refund timing'));
   expect(path()).toBe(`/copilot/${OTHER.id}`);
   expect(chat().textContent).not.toContain('yes, in the other chat');
+});
+
+// ---- Renaming and deleting --------------------------------------------------------------------
+
+const notFound = () =>
+  new AxiosError('Not Found', 'ERR_BAD_REQUEST', undefined, undefined, {
+    status: 404,
+    statusText: 'Not Found',
+    data: { message: 'Conversation not found.' },
+    headers: {},
+    config: { headers: new AxiosHeaders() },
+  });
+const titleBox = () =>
+  screen.getByRole<HTMLInputElement>('textbox', { name: 'Conversation title' });
+
+it('renames a conversation in place, in the list and the header', async () => {
+  renameConversation.mockImplementation(async (id, title) => ({ ...OTHER, id, title }));
+  renderAt('/copilot/c-other');
+  await screen.findByRole('heading', { name: 'Card declines' });
+
+  await userEvent.click(button('Rename Card declines'));
+  expect(titleBox().value).toBe('Card declines');
+  await userEvent.clear(titleBox());
+  await userEvent.type(titleBox(), '  Declines in May  {Enter}');
+
+  expect(renameConversation).toHaveBeenCalledWith('c-other', 'Declines in May');
+  await within(sidebar()).findByText('Declines in May');
+  // Same place: a rename isn't activity.
+  expect(titles()).toEqual(['Refund timing', 'Declines in May']);
+  expect(screen.getByRole('heading', { name: 'Declines in May' })).toBeTruthy();
+  expect(screen.queryByRole('textbox', { name: 'Conversation title' })).toBeNull();
+});
+
+it('saves the title when the box loses focus, once', async () => {
+  renameConversation.mockImplementation(async (id, title) => ({ ...OLD, id, title }));
+  renderAt('/copilot');
+  await within(sidebar()).findByText('Refund timing');
+
+  await userEvent.click(button('Rename Refund timing'));
+  await userEvent.clear(titleBox());
+  await userEvent.type(titleBox(), 'Refunds');
+  await userEvent.tab();
+  await within(sidebar()).findByText('Refunds');
+
+  expect(renameConversation).toHaveBeenCalledTimes(1);
+  expect(renameConversation).toHaveBeenCalledWith('c-old', 'Refunds');
+});
+
+it.each([
+  ['Escape', '{Escape}'],
+  ['an unchanged title', '{Enter}'],
+  ['a blank title', '{Control>}a{/Control}{Backspace}{Enter}'],
+])('sends nothing for %s', async (_, keys) => {
+  renderAt('/copilot');
+  await within(sidebar()).findByText('Refund timing');
+
+  await userEvent.click(button('Rename Refund timing'));
+  await userEvent.type(titleBox(), keys);
+
+  expect(renameConversation).not.toHaveBeenCalled();
+  expect(titles()).toEqual(['Refund timing', 'Card declines']);
+});
+
+it('keeps the old title and shows an error when renaming fails', async () => {
+  renameConversation.mockRejectedValueOnce(new Error('Network Error'));
+  renderAt('/copilot');
+  await within(sidebar()).findByText('Refund timing');
+
+  await userEvent.click(button('Rename Refund timing'));
+  await userEvent.clear(titleBox());
+  await userEvent.type(titleBox(), 'Refunds{Enter}');
+
+  expect(await screen.findByRole('alert')).toBeTruthy();
+  expect(titles()).toEqual(['Refund timing', 'Card declines']);
+});
+
+it('deletes the open conversation after confirming, and goes to a new chat', async () => {
+  deleteConversation.mockResolvedValueOnce(undefined);
+  renderAt('/copilot/c-old');
+  await within(chat()).findByText('Refunds take 5 days.');
+
+  await userEvent.click(button('Delete Refund timing'));
+  const dialog = screen.getByRole('dialog', { name: 'Delete this conversation?' });
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+
+  expect(deleteConversation).toHaveBeenCalledWith('c-old');
+  await waitFor(() => expect(path()).toBe('/copilot'));
+  expect(titles()).toEqual(['Card declines']);
+  expect(within(chat()).queryByText('Refunds take 5 days.')).toBeNull();
+});
+
+it('deletes another conversation without leaving the open one', async () => {
+  deleteConversation.mockResolvedValueOnce(undefined);
+  renderAt('/copilot/c-old');
+  await within(chat()).findByText('Refunds take 5 days.');
+
+  await userEvent.click(button('Delete Card declines'));
+  await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }));
+
+  await waitFor(() => expect(titles()).toEqual(['Refund timing']));
+  expect(path()).toBe('/copilot/c-old');
+});
+
+it('deletes nothing when the confirmation is cancelled', async () => {
+  renderAt('/copilot');
+  await within(sidebar()).findByText('Refund timing');
+
+  await userEvent.click(button('Delete Refund timing'));
+  await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+
+  expect(deleteConversation).not.toHaveBeenCalled();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(titles()).toEqual(['Refund timing', 'Card declines']);
+});
+
+it('takes a conversation already deleted elsewhere out of the list, without an error', async () => {
+  deleteConversation.mockRejectedValueOnce(notFound());
+  renderAt('/copilot');
+  await within(sidebar()).findByText('Refund timing');
+
+  await userEvent.click(button('Delete Refund timing'));
+  await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }));
+
+  await waitFor(() => expect(titles()).toEqual(['Card declines']));
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('keeps a conversation and shows an error when deleting fails', async () => {
+  deleteConversation.mockRejectedValueOnce(new Error('Network Error'));
+  renderAt('/copilot');
+  await within(sidebar()).findByText('Refund timing');
+
+  await userEvent.click(button('Delete Refund timing'));
+  await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }));
+
+  expect(await screen.findByRole('alert')).toBeTruthy();
+  expect(titles()).toEqual(['Refund timing', 'Card declines']);
+});
+
+it("can't rename or delete a conversation while a message is being sent in it", async () => {
+  let resolve: (value: Turn) => void = () => {};
+  sendMessage.mockReturnValueOnce(new Promise((r) => (resolve = r)));
+  renderAt('/copilot/c-old');
+  await within(chat()).findByText('Refunds take 5 days.');
+
+  await userEvent.type(input(), 'And for cards?{Enter}');
+
+  expect(button('Rename Refund timing').disabled).toBe(true);
+  expect(button('Delete Refund timing').disabled).toBe(true);
+  // The others can.
+  expect(button('Delete Card declines').disabled).toBe(false);
+  await act(async () => resolve(turn(OLD, 'And for cards?', 'Same.')));
+  expect(button('Delete Refund timing').disabled).toBe(false);
 });
 
 // ---- Rendering answers ---------------------------------------------------------------------

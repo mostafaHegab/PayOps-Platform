@@ -1,11 +1,11 @@
-"""Conversations API: list, read, start and continue conversations with the Copilot."""
+"""Conversations API: list, read, start, continue, rename and delete Copilot conversations."""
 
 import logging
 import uuid
 from typing import Annotated, Any
 
 import anthropic
-from fastapi import APIRouter, Depends, FastAPI, Query, Request, status
+from fastapi import APIRouter, Depends, FastAPI, Query, Request, Response, status
 from fastapi.responses import JSONResponse
 
 from app.api.dependencies import get_conversation_service
@@ -15,6 +15,7 @@ from app.conversations.schemas import (
     ErrorOut,
     MessageOut,
     MessagePage,
+    RenameConversationRequest,
     SendMessageRequest,
     TurnOut,
 )
@@ -66,6 +67,22 @@ async def get_conversation(conversation_id: uuid.UUID, service: Service) -> Conv
     if row is None:
         raise ConversationNotFoundError(str(conversation_id))
     return ConversationOut.of(row)
+
+
+@router.patch("/{conversation_id}", responses=NOT_FOUND)
+async def rename_conversation(
+    conversation_id: uuid.UUID, body: RenameConversationRequest, service: Service
+) -> ConversationOut:
+    """Rename a conversation. Its place in the list (last message time) doesn't change."""
+    return ConversationOut.of(await service.rename(conversation_id, body.title))
+
+
+@router.delete("/{conversation_id}", status_code=status.HTTP_204_NO_CONTENT, responses=NOT_FOUND)
+async def delete_conversation(conversation_id: uuid.UUID, service: Service) -> Response:
+    """Delete a conversation and all its messages. Can't be undone."""
+    await service.delete(conversation_id)
+    # An empty 204 body; returning None would make FastAPI write `null`.
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/{conversation_id}/messages", responses={**NOT_FOUND, **BAD_CURSOR})

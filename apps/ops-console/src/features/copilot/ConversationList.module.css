@@ -13,23 +13,88 @@
   overflow-y: auto;
 }
 
-.item {
+/* A conversation: its link (or the title box while renaming), then its buttons. */
+.row {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 8px 10px;
+  align-items: center;
   border-radius: var(--radius-small);
-  color: var(--color-heading);
-  text-decoration: none;
 }
 
-.item:hover {
+.row:hover {
   background: var(--color-surface-muted);
 }
 
 .active,
 .active:hover {
   background: var(--color-accent-soft);
+}
+
+.item {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0; /* lets the title shrink and cut with an ellipsis */
+  padding: 8px 10px;
+  color: var(--color-heading);
+  text-decoration: none;
+}
+
+/* Shown on the open conversation, and on the one under the pointer or keyboard focus. */
+.actions {
+  display: flex;
+  gap: 2px;
+  padding-right: 4px;
+  opacity: 0;
+}
+
+.row:hover .actions,
+.row:focus-within .actions,
+.active .actions {
+  opacity: 1;
+}
+
+/* Touch screens have no hover: always shown. */
+@media (hover: none) {
+  .actions {
+    opacity: 1;
+  }
+}
+
+.action {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-small);
+  background: transparent;
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.action:hover:not(:disabled) {
+  background: var(--color-surface);
+  color: var(--color-heading);
+}
+
+.action:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
+.titleInput {
+  flex: 1;
+  min-width: 0;
+  margin: 4px;
+  padding: 6px 8px;
+  border: 1px solid var(--color-accent);
+  border-radius: var(--radius-small);
+  background: var(--color-surface);
+  color: var(--color-heading);
+  font: inherit;
+  font-size: 14px;
 }
 
 .title {

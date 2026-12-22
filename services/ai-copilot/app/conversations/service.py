@@ -6,6 +6,7 @@ import uuid
 
 import anthropic
 
+from app.conversations.models import Conversation
 from app.conversations.repository import ConversationRepository, Turn
 from app.copilot import TITLE_MAX_LENGTH, Copilot
 
@@ -21,7 +22,7 @@ class ConversationNotFoundError(Exception):
 
 
 class ConversationService:
-    """Starts and continues conversations. The model is called before anything is saved."""
+    """Starts, continues, renames and deletes conversations. Model calls come before writes."""
 
     def __init__(self, repository: ConversationRepository, copilot: Copilot) -> None:
         """:param repository: Storage. :param copilot: The model."""
@@ -77,6 +78,28 @@ class ConversationService:
             # Deleted while the model was answering (no delete endpoint yet, but possible in SQL).
             raise ConversationNotFoundError(str(conversation_id))
         return turn
+
+    async def rename(self, conversation_id: uuid.UUID, title: str) -> Conversation:
+        """Give a conversation a new title (the user's, replacing the model's).
+
+        :param conversation_id: The conversation.
+        :param title: The new title, already validated (1..TITLE_MAX_LENGTH, stripped).
+        :returns: The renamed conversation.
+        :raises ConversationNotFoundError: No such conversation.
+        """
+        conversation = await self.repository.rename_conversation(conversation_id, title)
+        if conversation is None:
+            raise ConversationNotFoundError(str(conversation_id))
+        return conversation
+
+    async def delete(self, conversation_id: uuid.UUID) -> None:
+        """Delete a conversation with all its messages.
+
+        :param conversation_id: The conversation.
+        :raises ConversationNotFoundError: No such conversation (already deleted, or never was).
+        """
+        if not await self.repository.delete_conversation(conversation_id):
+            raise ConversationNotFoundError(str(conversation_id))
 
     async def _title(self, message: str) -> str:
         """The model's title for the message, or the message's start if that fails or is empty.

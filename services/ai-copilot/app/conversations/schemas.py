@@ -9,6 +9,7 @@ from pydantic.alias_generators import to_camel
 
 from app.conversations.models import Conversation, Message
 from app.conversations.repository import Turn
+from app.copilot import TITLE_MAX_LENGTH
 
 
 class ApiModel(BaseModel):
@@ -25,6 +26,15 @@ class SendMessageRequest(ApiModel):
 
     # Whitespace is stripped before the length check, so a blank message is rejected.
     message: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
+
+
+class RenameConversationRequest(ApiModel):
+    """Body of PATCH /conversations/{id}."""
+
+    # Same limit as the model's titles; stripped first, so a blank title is rejected.
+    title: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=TITLE_MAX_LENGTH)
+    ]
 
 
 class ConversationOut(ApiModel):

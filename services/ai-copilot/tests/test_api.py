@@ -83,6 +83,17 @@ class FakeService:
             raise self.error
         return _turn(self.repository.conversations[conversation_id], text=message)
 
+    async def rename(self, conversation_id: uuid.UUID, title: str) -> Conversation:
+        conversation = self.repository.conversations.get(conversation_id)
+        if conversation is None:
+            raise ConversationNotFoundError(str(conversation_id))
+        conversation.title = title
+        return conversation
+
+    async def delete(self, conversation_id: uuid.UUID) -> None:
+        if self.repository.conversations.pop(conversation_id, None) is None:
+            raise ConversationNotFoundError(str(conversation_id))
+
 
 class FakeCopilot:
     def __init__(self) -> None:
@@ -272,6 +283,54 @@ def test_an_unknown_conversation_is_a_404(service: FakeService) -> None:
 
 def test_a_malformed_id_is_a_422(service: FakeService) -> None:
     assert client.get("/api/v1/conversations/not-a-uuid").status_code == 422
+
+
+def test_rename_returns_the_conversation_with_the_new_title(service: FakeService) -> None:
+    conversation = make_conversation(title="Card declines")
+    service.repository.conversations[conversation.id] = conversation
+
+    response = client.patch(
+        f"/api/v1/conversations/{conversation.id}", json={"title": "  Declines in May  "}
+    )
+
+    assert response.status_code == 200
+    # Stripped by the request model before it reaches the service.
+    assert response.json()["title"] == "Declines in May"
+    assert response.json()["lastMessageAt"] == conversation.last_message_at.isoformat().replace(
+        "+00:00", "Z"
+    )
+
+
+@pytest.mark.parametrize(
+    "body", [{"title": "   "}, {"title": "x" * 81}, {}], ids=["blank", "too long", "missing"]
+)
+def test_rename_rejects_an_invalid_title(service: FakeService, body: dict[str, str]) -> None:
+    conversation = make_conversation()
+    service.repository.conversations[conversation.id] = conversation
+
+    assert client.patch(f"/api/v1/conversations/{conversation.id}", json=body).status_code == 422
+
+
+def test_rename_an_unknown_conversation_is_a_404(service: FakeService) -> None:
+    response = client.patch(f"/api/v1/conversations/{uuid.uuid4()}", json={"title": "New"})
+
+    assert response.status_code == 404
+    assert response.json() == {"message": "Conversation not found."}
+
+
+def test_delete_is_a_204_with_no_body(service: FakeService) -> None:
+    conversation = make_conversation()
+    service.repository.conversations[conversation.id] = conversation
+
+    response = client.delete(f"/api/v1/conversations/{conversation.id}")
+
+    assert response.status_code == 204
+    assert response.content == b""
+    assert conversation.id not in service.repository.conversations
+
+
+def test_delete_an_unknown_conversation_is_a_404(service: FakeService) -> None:
+    assert client.delete(f"/api/v1/conversations/{uuid.uuid4()}").status_code == 404
 
 
 def test_list_messages_newest_first(service: FakeService) -> None:
