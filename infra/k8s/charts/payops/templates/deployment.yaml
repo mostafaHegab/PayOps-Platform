@@ -7,7 +7,8 @@ One Deployment per entry in .Values.services.
   queue: RabbitMQ hands each message to one of them, so two events of the same
   transaction can be handled at the same time or out of order, so handlers must stay
   idempotent and status must never move backwards (CLAUDE.md domain rules).
-- ai-copilot (Python): chat via the Anthropic API; reached only through the ops console (chat, readiness).
+- ai-copilot (Python): conversations with a Claude model, stored in its own database; reached
+  only through the ops console (conversations, readiness).
 
 The env, security and label blocks are repeated in migration-job.yaml: keep them in step.
 */}}
@@ -135,8 +136,16 @@ spec:
             {{- /* The shared config merged with the service's own; the first map wins, so
             the service's keys override. A fresh dict, so the values aren't modified. Every
             value must be non-empty: a missing host fails the render here. With
-            `sharedConfig: false`, the service gets only its own. */}}
-            {{- $shared := ternary $.Values.config dict (ne (toString $svc.sharedConfig) "false") }}
+            `sharedConfig: false`, the service gets only its own; with a list of keys, only
+            those of the shared ones. */}}
+            {{- $shared := dict }}
+            {{- if kindIs "slice" $svc.sharedConfig }}
+            {{- range $key := $svc.sharedConfig }}
+            {{- $_ := set $shared $key (index $.Values.config $key) }}
+            {{- end }}
+            {{- else if ne (toString $svc.sharedConfig) "false" }}
+            {{- $shared = $.Values.config }}
+            {{- end }}
             {{- range $key, $value := merge (dict) ($svc.config | default dict) $shared }}
             {{- if or (eq (toString $value) "") (eq (toString $value) "<nil>") }}
             {{- fail (printf "config.%s is empty: set it in the environment's values file" $key) }}

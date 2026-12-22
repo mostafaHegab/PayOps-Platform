@@ -136,15 +136,23 @@ services:
     image: payops/ai-copilot:local
     profiles: [app, ai-copilot]
     container_name: payops-ai-copilot
-    # No depends_on: it uses no infrastructure yet. Same settings file as `uv run fastapi dev`
-    # (copy it from .env.example), for ANTHROPIC_API_KEY; optional, as without a key only the
-    # chat fails (502). Not in `environment`: a value there would override the file's.
+    # Same settings file as `uv run fastapi dev` (copy it from .env.example), for
+    # ANTHROPIC_API_KEY; optional, as without a key only the chat fails (502). `environment`
+    # overrides it: the database settings point at the Compose container, not localhost.
     env_file:
       - path: services/ai-copilot/.env
         required: false
     environment:
       APP_ENV: local
       PORT: 8000
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ai_copilot
+      POSTGRES_PASSWORD: ${AI_COPILOT_DB_PASSWORD:-ai-copilot-local}
+      POSTGRES_DB: ai_copilot
+    depends_on:
+      postgres:
+        condition: service_healthy
     ports:
       - '8000:8000'
     healthcheck:
@@ -211,6 +219,7 @@ services:
       # Read by infra/postgres/initdb to create one database + role per service.
       WEBHOOK_API_DB_PASSWORD: ${WEBHOOK_API_DB_PASSWORD:-webhook-api-local}
       LEDGER_WORKER_DB_PASSWORD: ${LEDGER_WORKER_DB_PASSWORD:-ledger-worker-local}
+      AI_COPILOT_DB_PASSWORD: ${AI_COPILOT_DB_PASSWORD:-ai-copilot-local}
     ports:
       # Host 54321 (not 5432) so it doesn't clash with a Postgres installed on your machine.
       # Host-only: reachable from your tools, not from the LAN. Containers still use 5432.

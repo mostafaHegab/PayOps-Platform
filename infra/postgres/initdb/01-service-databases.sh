@@ -26,3 +26,4 @@ SQL
 
 create_service_database webhook_api "$WEBHOOK_API_DB_PASSWORD"
 create_service_database ledger_worker "$LEDGER_WORKER_DB_PASSWORD"
+create_service_database ai_copilot "$AI_COPILOT_DB_PASSWORD"

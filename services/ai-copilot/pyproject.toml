@@ -4,9 +4,12 @@ version = "0.1.0"
 description = "PayOps AI Copilot API"
 requires-python = ">=3.12"
 dependencies = [
+    "alembic>=1.20.1",
     "anthropic>=2.23.0",
+    "asyncpg>=0.32.0",
     "fastapi[standard]>=0.168.3",
     "pydantic-settings>=2.16.4",
+    "sqlalchemy[asyncio]>=2.1.10",
 ]
 
 # An application, not a library: run it from this folder, never build or publish it.
@@ -20,6 +23,10 @@ entrypoint = "app.main:app"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+# Tests marked integration need the database; plain `uv run pytest` skips them.
+# Run them with `uv run pytest -m integration` (and `-m ""` for everything).
+markers = ["integration: needs PostgreSQL (pnpm compose:infra, pnpm migration:run ai-copilot)"]
+addopts = '-m "not integration"'
 
 [tool.ruff]
 line-length = 100

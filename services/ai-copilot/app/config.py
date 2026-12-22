@@ -5,6 +5,7 @@ from pathlib import Path
 
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy import URL
 
 # services/ai-copilot/.env, whatever the working directory. Git-ignored, and never in the image
 # (.dockerignore), so deployments read environment variables only.
@@ -41,6 +42,34 @@ class Settings(BaseSettings):
     # The proxies in front wait 18 s (console nginx) and 20 s (ingress), so the call has to
     # end before them. Raise them together.
     anthropic_timeout_seconds: float = Field(default=15.0, gt=0)
+
+    # PostgreSQL: the service's own database and role (infra/postgres/initdb), same variable
+    # names as the NestJS services. The password has no default: it must come from .env or
+    # the environment (Kubernetes: the payops-secrets Secret).
+    # 127.0.0.1, not localhost: on Windows, localhost tries IPv6 (::1) first and takes ~2 s to
+    # fall back to IPv4, where Docker publishes Postgres: longer than the readiness check.
+    postgres_host: str = "127.0.0.1"
+    postgres_port: int = Field(default=5432, ge=1, le=65535)
+    postgres_user: str = "ai_copilot"
+    postgres_password: SecretStr
+    postgres_db: str = "ai_copilot"
+    # Connections per pod; summed over every service's pods, they must fit max_connections.
+    postgres_pool_size: int = Field(default=5, ge=1)
+    # Every outbound call has a timeout: connecting, and each statement.
+    postgres_connect_timeout_seconds: float = Field(default=5.0, gt=0)
+    postgres_statement_timeout_seconds: float = Field(default=5.0, gt=0)
+
+    @property
+    def postgres_url(self) -> URL:
+        """SQLAlchemy URL for asyncpg. URL.create quotes the password, whatever it contains."""
+        return URL.create(
+            "postgresql+asyncpg",
+            username=self.postgres_user,
+            password=self.postgres_password.get_secret_value(),
+            host=self.postgres_host,
+            port=self.postgres_port,
+            database=self.postgres_db,
+        )
 
     @property
     def docs_enabled(self) -> bool:

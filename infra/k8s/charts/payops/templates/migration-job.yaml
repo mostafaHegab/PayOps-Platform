@@ -1,6 +1,7 @@
 {{- /*
-A migration Job per service with migrations.enabled: `pnpm migration:run <service>`, the
-same command as on a laptop, from the service's `migrate` image (Dockerfile target
+A migration Job per service with migrations.enabled: the same migrations as
+`pnpm migration:run <service>` on a laptop (the TypeORM CLI for the NestJS services,
+`alembic upgrade head` for ai-copilot), from the service's `migrate` image (Dockerfile target
 `migrate`), with the same tag as the app image of this release.
 
 A Helm hook (pre-install, pre-upgrade): Helm creates it before any of the release's other
@@ -43,7 +44,7 @@ metadata:
     helm.sh/hook-weight: '0'
     helm.sh/hook-delete-policy: before-hook-creation
 spec:
-  # One pod at a time (the default, spelled out): the TypeORM CLI takes no lock, so two
+  # One pod at a time (the default, spelled out): neither TypeORM nor Alembic takes a lock, so two
   # runners must never overlap. A retry starts only after the failed pod has ended. For the
   # same reason, never run two deploys of one environment at once.
   parallelism: 1
@@ -75,7 +76,7 @@ spec:
       enableServiceLinks: false # see deployment.yaml
       securityContext:
         runAsNonRoot: true
-        runAsUser: 1000 # the image's `node` user
+        runAsUser: 1000 # the image's non-root user (`node`, or `app` in ai-copilot)
         runAsGroup: 1000
         seccompProfile:
           type: RuntimeDefault
@@ -83,14 +84,24 @@ spec:
         - name: migrate
           image: {{ $.Values.global.image.registry }}/{{ $name }}-migrate:{{ $.Values.global.image.tag }}
           imagePullPolicy: {{ $.Values.global.image.pullPolicy }}
-          # The app's settings: data-source.ts reads POSTGRES_* from the environment (the
-          # image has no .env); the other settings are unused but harmless.
+          # The app's settings: data-source.ts (or ai-copilot's migrations/env.py) reads
+          # POSTGRES_* from the environment (the image has no .env); the other settings are
+          # unused but harmless.
           env:
             - name: APP_ENV
               value: {{ $.Values.global.appEnv | quote }}
             - name: PORT
               value: {{ $svc.port | quote }}
-            {{- range $key, $value := merge (dict) ($svc.config | default dict) $.Values.config }}
+            {{- /* sharedConfig as in deployment.yaml (false: none; a list: only those keys). */}}
+            {{- $shared := dict }}
+            {{- if kindIs "slice" $svc.sharedConfig }}
+            {{- range $key := $svc.sharedConfig }}
+            {{- $_ := set $shared $key (index $.Values.config $key) }}
+            {{- end }}
+            {{- else if ne (toString $svc.sharedConfig) "false" }}
+            {{- $shared = $.Values.config }}
+            {{- end }}
+            {{- range $key, $value := merge (dict) ($svc.config | default dict) $shared }}
             - name: {{ $key }}
               value: {{ $value | toString | quote }}
             {{- end }}

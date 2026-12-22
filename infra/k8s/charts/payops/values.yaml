@@ -27,7 +27,8 @@ global:
   restartedAt: ''
 
 # Settings every service gets as environment variables, unless it sets `sharedConfig: false`
-# (ai-copilot: these are for the NestJS services). A service's own `config` adds to
+# (none of them), or a list of the keys it takes (ai-copilot: the rest are for the NestJS
+# services). A service's own `config` adds to
 # these and wins on a clash. Every value must be non-empty: hosts differ per environment, so
 # they are empty here and set in each environment file. Quote numbers: Helm reads unquoted
 # ones as floats, and a large one would render as 1e+06.
@@ -118,12 +119,17 @@ services:
 
   # Python (FastAPI). Reached only through the ops console (its chat and /readyz), which is on
   # only locally. No authentication yet, and the chat calls a paid model (Anthropic API): add
-  # authentication before the console is enabled anywhere but local. No database or migrations.
+  # authentication before the console is enabled anywhere but local.
   ai-copilot:
     port: 8000
-    sharedConfig: false
+    # Only these shared settings (the rest are for the NestJS services).
+    sharedConfig: [POSTGRES_HOST, POSTGRES_PORT]
+    config:
+      POSTGRES_USER: ai_copilot
+      POSTGRES_DB: ai_copilot
     secretEnv:
       ANTHROPIC_API_KEY: anthropic-api-key
+      POSTGRES_PASSWORD: ai-copilot-db-password
     preStopSleepSeconds: 5
     resources:
       requests: { cpu: 100m, memory: 128Mi }
@@ -134,7 +140,11 @@ services:
       targetCPUUtilization: 70
       targetMemoryUtilization: 80
     migrations:
-      enabled: false
+      # `alembic upgrade head` from the ai-copilot-migrate image (Dockerfile target migrate).
+      enabled: true
+      resources:
+        requests: { cpu: 50m, memory: 128Mi }
+        limits: { memory: 256Mi }
 
 # The ops console (apps/ops-console): nginx serving the landing page at /, the React
 # app at /dashboard, and forwarding /api/webhook-events, /api/ledger and /api/dead-letters to the services' ClusterIP

@@ -39,7 +39,25 @@ COPY services/ai-copilot/pyproject.toml services/ai-copilot/uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --compile-bytecode
 COPY services/ai-copilot/app ./app
-RUN .venv/bin/python -m compileall -q app
+COPY services/ai-copilot/alembic.ini ./
+COPY services/ai-copilot/migrations ./migrations
+RUN .venv/bin/python -m compileall -q app migrations
+
+# ---- migrate: applies database migrations (docker build --target migrate) ---------------
+# Runs the same command as on a laptop, `pnpm migration:run ai-copilot` (alembic upgrade
+# head): alembic.ini, migrations/ and app/ (env.py imports the models and the settings). Used
+# by the Kubernetes migration Job (infra/k8s/charts/payops/templates/migration-job.yaml),
+# never serves traffic. Settings come from the environment (POSTGRES_*): the image contains
+# no .env file. Build it from the same commit and with the same tag as the app image, so the
+# Job applies exactly the migrations that belong to the code being rolled out.
+# Before runtime on purpose: a build without --target builds the last stage, the app.
+FROM build AS migrate
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1
+USER app
+# The venv's alembic directly, not `uv run`: uv would check the environment and write a cache,
+# and the Job's root filesystem is read-only.
+CMD [".venv/bin/alembic", "upgrade", "head"]
 
 # ---- runtime: no uv, non-root -------------------------------------------------------------------
 FROM python:${PYTHON_VERSION}-slim AS runtime

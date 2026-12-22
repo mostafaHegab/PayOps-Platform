@@ -110,6 +110,9 @@ spec:
             - name: LEDGER_WORKER_DB_PASSWORD
               valueFrom:
                 secretKeyRef: { name: {{ .Values.secretName }}, key: ledger-worker-db-password }
+            - name: AI_COPILOT_DB_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ .Values.secretName }}, key: ai-copilot-db-password }
           volumeMounts:
             # Postgres 18 keeps data in a versioned subfolder (18/docker); mount the parent.
             - name: data
