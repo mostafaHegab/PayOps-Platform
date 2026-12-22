@@ -9,15 +9,20 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from app.api.dependencies import get_copilot, get_engine
+from app.api.dependencies import get_copilot, get_engine, get_ledger_worker
 from app.copilot import READINESS_CHECK_TIMEOUT_SECONDS, Copilot
 from app.db import ping
+from app.dead_letters.client import LedgerWorkerClient
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["health"])
 
 Status = Literal["up", "down"]
+Check = Literal["postgres", "anthropic", "ledger-worker"]
+# The checks that decide 200 or 503. ledger-worker is only reported: only classifying dead
+# letters needs it, and a 503 would take every pod out of the Service, the chat included.
+REQUIRED: tuple[Check, ...] = ("postgres", "anthropic")
 
 
 class HealthStatus(BaseModel):
@@ -30,8 +35,8 @@ class ReadinessStatus(BaseModel):
     """Body of /readyz, with 200 (ok) or 503 (unavailable); same shape as in the NestJS services."""
 
     status: Literal["ok", "unavailable"]
-    # One entry per dependency.
-    checks: dict[Literal["postgres", "anthropic"], Status]
+    # One entry per dependency, required or not (REQUIRED decides the status).
+    checks: dict[Check, Status]
 
 
 @router.get("/healthz")
@@ -49,15 +54,22 @@ async def healthz() -> HealthStatus:
 async def readyz(
     copilot: Annotated[Copilot, Depends(get_copilot)],
     engine: Annotated[AsyncEngine, Depends(get_engine)],
+    ledger_worker: Annotated[LedgerWorkerClient, Depends(get_ledger_worker)],
 ) -> ReadinessStatus | JSONResponse:
-    """Readiness: Postgres and the Anthropic API both answer. The checks run in parallel, so
-    this answers within about 1.5 s. 503 takes the pod out of the Service (no restart)."""
-    postgres, anthropic_up = await asyncio.gather(_postgres(engine), copilot.is_reachable())
-    checks: dict[Literal["postgres", "anthropic"], Status] = {
+    """Readiness: Postgres and the Anthropic API both answer; ledger-worker is reported too,
+    without affecting the status. The checks run in parallel, so this answers within about
+    1.5 s. 503 takes the pod out of the Service (no restart)."""
+    postgres, anthropic_up, ledger_worker_up = await asyncio.gather(
+        _postgres(engine),
+        copilot.is_reachable(),
+        ledger_worker.is_reachable(READINESS_CHECK_TIMEOUT_SECONDS),
+    )
+    checks: dict[Check, Status] = {
         "postgres": postgres,
         "anthropic": "up" if anthropic_up else "down",
+        "ledger-worker": "up" if ledger_worker_up else "down",
     }
-    if all(value == "up" for value in checks.values()):
+    if all(checks[name] == "up" for name in REQUIRED):
         return ReadinessStatus(status="ok", checks=checks)
     body = ReadinessStatus(status="unavailable", checks=checks)
     return JSONResponse(status_code=503, content=body.model_dump())

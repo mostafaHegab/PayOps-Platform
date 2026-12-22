@@ -971,18 +971,18 @@ uv run pytest -m integration             # the repository against the real datab
 uv run ruff check . && uv run mypy .
 ```
 
-| Endpoint                                        | Response                                                                                                                             |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `GET /healthz`                                  | `200 {"status":"ok"}` while the process is up                                                                                        |
-| `GET /readyz`                                   | `200 {"status":"ok","checks":{"postgres":"up","anthropic":"up"}}`; `503` `"unavailable"` if either is `"down"`                       |
-| `GET /api/v1/conversations`                     | `200 {"items":[conversation],"nextCursor":...}`, the most recently active first                                                      |
-| `POST /api/v1/conversations`                    | `201 {"conversation":...,"messages":[user, answer]}`: starts a conversation with its first message                                   |
-| `GET /api/v1/conversations/{id}`                | `200` the conversation (`id`, `title`, `createdAt`, `lastMessageAt`); `404` if unknown                                               |
-| `GET /api/v1/conversations/{id}/messages`       | `200 {"items":[message],"nextCursor":...}`, newest first; `404` if unknown                                                           |
-| `POST /api/v1/conversations/{id}/messages`      | `201` as for starting one: continues it; `404` if unknown                                                                            |
-| `PATCH /api/v1/conversations/{id}`              | `200` the conversation: renames it with `{"title":"..."}` (1 to 80 characters after trimming, else `422`); `404` if unknown          |
-| `DELETE /api/v1/conversations/{id}`             | `204`: deletes the conversation and its messages (`ON DELETE CASCADE`), for good; `404` if unknown                                   |
-| `POST /api/v1/dead-letters/{id}/classification` | `200 {"category","action","confidence","summary"}`: why a dead letter failed (below); `404` if ledger-worker has no such dead letter |
+| Endpoint                                        | Response                                                                                                                                                                                  |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /healthz`                                  | `200 {"status":"ok"}` while the process is up                                                                                                                                             |
+| `GET /readyz`                                   | `200 {"status":"ok","checks":{"postgres":"up","anthropic":"up","ledger-worker":"up"}}`; `503` `"unavailable"` if `postgres` or `anthropic` is `"down"` (`ledger-worker` is only reported) |
+| `GET /api/v1/conversations`                     | `200 {"items":[conversation],"nextCursor":...}`, the most recently active first                                                                                                           |
+| `POST /api/v1/conversations`                    | `201 {"conversation":...,"messages":[user, answer]}`: starts a conversation with its first message                                                                                        |
+| `GET /api/v1/conversations/{id}`                | `200` the conversation (`id`, `title`, `createdAt`, `lastMessageAt`); `404` if unknown                                                                                                    |
+| `GET /api/v1/conversations/{id}/messages`       | `200 {"items":[message],"nextCursor":...}`, newest first; `404` if unknown                                                                                                                |
+| `POST /api/v1/conversations/{id}/messages`      | `201` as for starting one: continues it; `404` if unknown                                                                                                                                 |
+| `PATCH /api/v1/conversations/{id}`              | `200` the conversation: renames it with `{"title":"..."}` (1 to 80 characters after trimming, else `422`); `404` if unknown                                                               |
+| `DELETE /api/v1/conversations/{id}`             | `204`: deletes the conversation and its messages (`ON DELETE CASCADE`), for good; `404` if unknown                                                                                        |
+| `POST /api/v1/dead-letters/{id}/classification` | `200 {"category","action","confidence","summary"}`: why a dead letter failed (below); `404` if ledger-worker has no such dead letter                                                      |
 
 - **Lists** take `limit` (1 to 100; 20 conversations, 30 messages by default) and `cursor` (a
   previous page's `nextCursor`, null on the last page; a malformed one is a `400`). Keyset
@@ -1040,9 +1040,13 @@ uv run ruff check . && uv run mypy .
   asks the model again. Not covered by evals yet (`evals/` is planned).
 
 - **Probes.** `/healthz` never checks dependencies: an outage must take pods out of the Service,
-  not restart them. `/readyz` runs `SELECT 1` and looks up the configured model (`GET
-/v1/models/{id}`: no tokens, so free), in parallel, each within 1.5 s. Each probe makes one such
-  request. The log shows only changes (down, back up). Compose's healthcheck uses `/healthz`, so
+  not restart them. `/readyz` runs `SELECT 1`, looks up the configured model (`GET
+/v1/models/{id}`: no tokens, so free) and calls ledger-worker's `/healthz`, in parallel, each
+  within 1.5 s. Each probe makes one such request. ledger-worker is reported but doesn't decide
+  the status: only classifying dead letters needs it, and a `503` would take every pod out of the
+  Service, the chat included. Its `/healthz`, not its `/readyz`: the question is whether it can be
+  reached; its own probe already checks its Postgres and RabbitMQ. The log shows only changes
+  (down, back up). Compose's healthcheck uses `/healthz`, so
   the stack starts without a key.
 
 Settings are environment variables; locally they can also come from `services/ai-copilot/.env`

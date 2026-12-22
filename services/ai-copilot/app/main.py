@@ -29,6 +29,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         ConversationRepository(create_sessionmaker(engine)), copilot
     )
     ledger_worker = LedgerWorkerClient.from_settings(settings)
+    app.state.ledger_worker = ledger_worker
     app.state.dead_letter_classifier = DeadLetterClassifier(ledger_worker, copilot, settings)
     yield
     await copilot.close()

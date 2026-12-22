@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from app.conversations.service import ConversationService
 from app.copilot import Copilot
 from app.dead_letters.classifier import DeadLetterClassifier
+from app.dead_letters.client import LedgerWorkerClient
 
 
 def get_copilot(request: Request) -> Copilot:
@@ -30,3 +31,9 @@ def get_dead_letter_classifier(request: Request) -> DeadLetterClassifier:
     """The dead-letter classifier created at startup. Overridden in tests."""
     classifier: DeadLetterClassifier = request.app.state.dead_letter_classifier
     return classifier
+
+
+def get_ledger_worker(request: Request) -> LedgerWorkerClient:
+    """The ledger-worker client created at startup. Overridden in tests."""
+    client: LedgerWorkerClient = request.app.state.ledger_worker
+    return client

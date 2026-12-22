@@ -94,3 +94,63 @@ def test_unreachable_is_an_error() -> None:
     with pytest.raises(LedgerWorkerError) as raised:
         _get(httpx.MockTransport(handler))
     assert not isinstance(raised.value, LedgerWorkerTimeoutError)
+
+
+# ---- Readiness ---------------------------------------------------------------------------------
+
+
+def _reachable(handler: httpx.MockTransport, timeout: float = 1.5) -> bool:
+    async def run() -> bool:
+        client = _client(handler)
+        try:
+            return await client.is_reachable(timeout)
+        finally:
+            await client.close()
+
+    return asyncio.run(run())
+
+
+def test_reachable_when_its_healthz_answers_200() -> None:
+    paths: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        paths.append(request.url.path)
+        return httpx.Response(200, json={"status": "ok"})
+
+    assert _reachable(httpx.MockTransport(handler)) is True
+    # Its liveness, not its readiness: whether it can be reached, not its own dependencies.
+    assert paths == ["/healthz"]
+
+
+def test_not_reachable_on_an_error_status_or_no_connection() -> None:
+    def refused(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused", request=request)
+
+    assert _reachable(httpx.MockTransport(lambda _: httpx.Response(503))) is False
+    assert _reachable(httpx.MockTransport(refused)) is False
+
+
+def test_not_reachable_when_too_slow() -> None:
+    async def slow(request: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(1)
+        return httpx.Response(200)
+
+    assert _reachable(httpx.MockTransport(slow), timeout=0.05) is False
+
+
+def test_logs_only_changes(caplog: pytest.LogCaptureFixture) -> None:
+    responses = iter([503, 503, 200, 200])
+
+    async def run() -> None:
+        client = _client(httpx.MockTransport(lambda _: httpx.Response(next(responses))))
+        for _ in range(4):
+            await client.is_reachable(1.5)
+        await client.close()
+
+    with caplog.at_level("INFO", logger="app.dead_letters.client"):
+        asyncio.run(run())
+
+    assert [record.getMessage() for record in caplog.records] == [
+        "ledger-worker down: status 503",
+        "ledger-worker back up",
+    ]

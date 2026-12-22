@@ -9,7 +9,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.api import health
-from app.api.dependencies import get_conversation_service, get_copilot, get_engine
+from app.api.dependencies import (
+    get_conversation_service,
+    get_copilot,
+    get_engine,
+    get_ledger_worker,
+)
 from app.conversations.models import Conversation, Message, MessageRole
 from app.conversations.repository import Page, Turn
 from app.conversations.service import (
@@ -18,7 +23,7 @@ from app.conversations.service import (
     StreamEvent,
     TurnSaved,
 )
-from app.copilot import StreamTimeoutError
+from app.copilot import READINESS_CHECK_TIMEOUT_SECONDS, StreamTimeoutError
 from app.main import app
 from app.pagination import InvalidCursorError
 from tests.conftest import make_conversation, make_message
@@ -125,9 +130,21 @@ class FakeService:
             raise ConversationNotFoundError(str(conversation_id))
 
 
+class FakeLedgerWorker:
+    def __init__(self) -> None:
+        self.reachable = True
+        self.timeouts: list[float] = []
+
+    async def is_reachable(self, timeout_seconds: float) -> bool:
+        self.timeouts.append(timeout_seconds)
+        return self.reachable
+
+
 class FakeCopilot:
     def __init__(self) -> None:
         self.reachable = True
+        # The probes' other remote dependency, set up by the same fixture.
+        self.ledger_worker = FakeLedgerWorker()
 
     async def is_reachable(self) -> bool:
         return self.reachable
@@ -146,6 +163,7 @@ def copilot(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeCopilot]:
     fake = FakeCopilot()
     app.dependency_overrides[get_copilot] = lambda: fake
     app.dependency_overrides[get_engine] = lambda: None
+    app.dependency_overrides[get_ledger_worker] = lambda: fake.ledger_worker
     yield fake
     app.dependency_overrides.clear()
 
@@ -177,40 +195,47 @@ def test_healthz_does_not_check_dependencies(
     assert response.json() == {"status": "ok"}
 
 
+def _checks(postgres: str, anthropic_: str, ledger_worker: str) -> dict[str, str]:
+    return {"postgres": postgres, "anthropic": anthropic_, "ledger-worker": ledger_worker}
+
+
 @pytest.mark.parametrize(
-    ("postgres", "anthropic_up", "status", "body"),
+    ("postgres", "anthropic_up", "ledger_worker_up", "status", "body"),
     [
-        (True, True, 200, {"status": "ok", "checks": {"postgres": "up", "anthropic": "up"}}),
+        (True, True, True, 200, {"status": "ok", "checks": _checks("up", "up", "up")}),
+        (False, True, True, 503, {"status": "unavailable", "checks": _checks("down", "up", "up")}),
+        (True, False, True, 503, {"status": "unavailable", "checks": _checks("up", "down", "up")}),
+        # Reported, but not required: only classifying dead letters needs ledger-worker.
+        (True, True, False, 200, {"status": "ok", "checks": _checks("up", "up", "down")}),
         (
             False,
-            True,
-            503,
-            {"status": "unavailable", "checks": {"postgres": "down", "anthropic": "up"}},
-        ),
-        (
-            True,
+            False,
             False,
             503,
-            {"status": "unavailable", "checks": {"postgres": "up", "anthropic": "down"}},
+            {"status": "unavailable", "checks": _checks("down", "down", "down")},
         ),
     ],
-    ids=["all up", "postgres down", "anthropic down"],
+    ids=["all up", "postgres down", "anthropic down", "ledger-worker down", "all down"],
 )
 def test_readyz(
     copilot: FakeCopilot,
     monkeypatch: pytest.MonkeyPatch,
     postgres: bool,
     anthropic_up: bool,
+    ledger_worker_up: bool,
     status: int,
     body: dict[str, object],
 ) -> None:
     _postgres(postgres, monkeypatch)
     copilot.reachable = anthropic_up
+    copilot.ledger_worker.reachable = ledger_worker_up
 
     response = client.get("/readyz")
 
     assert response.status_code == status
     assert response.json() == body
+    # Within the same limit as the other checks.
+    assert copilot.ledger_worker.timeouts == [READINESS_CHECK_TIMEOUT_SECONDS]
 
 
 # ---- Conversations ----------------------------------------------------------------------------

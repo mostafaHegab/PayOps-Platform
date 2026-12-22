@@ -1,11 +1,15 @@
 """Reads dead letters from ledger-worker's HTTP API, which owns them."""
 
+import asyncio
+import logging
 import uuid
 
 import httpx
 from pydantic import BaseModel, ValidationError
 
 from app.config import Settings
+
+logger = logging.getLogger(__name__)
 
 
 class LedgerWorkerError(Exception):
@@ -39,6 +43,8 @@ class LedgerWorkerClient:
         :param client: With base_url and timeout set (from_settings does).
         """
         self._client = client
+        # Last readiness result, so the log shows changes only. None: not checked yet.
+        self._last_reachable: bool | None = None
 
     @classmethod
     def from_settings(cls, settings: Settings) -> "LedgerWorkerClient":
@@ -79,6 +85,33 @@ class LedgerWorkerClient:
             return DeadLetterRecord.model_validate_json(response.content)
         except ValidationError as error:
             raise LedgerWorkerError("ledger-worker sent an unexpected body") from error
+
+    async def is_reachable(self, timeout_seconds: float) -> bool:
+        """Check that ledger-worker answers: GET /healthz, for /readyz.
+
+        Its /healthz, not its /readyz: the question is whether this service can reach it.
+        Its /readyz queries its own Postgres and RabbitMQ, which its own probe already does;
+        asking again from every probe of every ai-copilot pod would only add load. Logs only
+        changes (down, back up), not every probe.
+
+        :param timeout_seconds: The whole check, connecting included.
+        :returns: True if it answered 200 in time.
+        """
+        try:
+            # asyncio.timeout bounds the whole call; the client's timeout is per phase.
+            async with asyncio.timeout(timeout_seconds):
+                response = await self._client.get("/healthz")
+            up = response.status_code == httpx.codes.OK
+            failure = f"status {response.status_code}"
+        except (httpx.HTTPError, TimeoutError) as error:
+            up = False
+            failure = type(error).__name__
+        if not up and self._last_reachable is not False:
+            logger.warning("ledger-worker down: %s", failure)
+        if up and self._last_reachable is False:
+            logger.info("ledger-worker back up")
+        self._last_reachable = up
+        return up
 
     async def close(self) -> None:
         """Close the connection pool."""
