@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
 
 import anthropic
 from anthropic import AsyncAnthropic, omit
@@ -25,6 +25,10 @@ TITLE_SYSTEM_PROMPT = (
 )
 
 
+class StreamTimeoutError(Exception):
+    """A streamed answer stopped: no event within the idle limit, or past the total limit."""
+
+
 def _message_param(role: str, content: str) -> MessageParam:
     """One history entry as the SDK's message type (a literal role per branch, for mypy)."""
     if role == "assistant":
@@ -41,7 +45,7 @@ def _clean_title(text: str) -> str:
 
 
 class Copilot:
-    """Calls the model: answers a message with its conversation's history; titles conversations."""
+    """Calls the model: answers a message (whole or streamed) with its history; titles chats."""
 
     def __init__(self, client: AsyncAnthropic, settings: Settings) -> None:
         """Wrap an existing client, so tests can pass a fake one.
@@ -89,6 +93,51 @@ class Copilot:
         messages = [_message_param(role, content) for role, content in history]
         messages.append({"role": "user", "content": message})
         return await self._complete(messages)
+
+    async def stream_answer(
+        self, history: Sequence[tuple[str, str]], message: str
+    ) -> AsyncIterator[str]:
+        """Like answer(), but yields the answer's text as the model writes it.
+
+        Two limits, both from the settings. Every wait for the next event is bounded by the
+        idle limit and by what is left of the total limit, whichever ends first; a wait that
+        runs out raises StreamTimeoutError. The SDK's own timeout still bounds opening the
+        request and each network read.
+
+        Cancelling the consumer (the client disconnected) cancels the wait and closes the
+        stream (`async with`), which ends the request to Anthropic: the rest isn't generated.
+
+        :param history: As for answer().
+        :param message: As for answer().
+        :returns: The text pieces, in order; joined, they are the whole answer.
+        :raises StreamTimeoutError: The model went quiet, or the answer took too long.
+        :raises anthropic.AnthropicError: The call failed, before or during the stream.
+        """
+        messages = [_message_param(role, content) for role, content in history]
+        messages.append({"role": "user", "content": message})
+        loop = asyncio.get_running_loop()
+        # loop.time() is monotonic: a clock change can't stretch or cut the limits.
+        deadline = loop.time() + self._settings.anthropic_stream_total_timeout_seconds
+        idle = self._settings.anthropic_stream_idle_timeout_seconds
+        async with self._client.messages.stream(
+            model=self._settings.anthropic_model,
+            max_tokens=self._settings.anthropic_max_tokens,
+            messages=messages,
+            output_config={"effort": "low"},
+        ) as stream:
+            while True:
+                try:
+                    # Around one await only, never across a `yield`: a timeout that spans a
+                    # yield would fire inside the consumer's code (writing to the client).
+                    async with asyncio.timeout_at(min(deadline, loop.time() + idle)):
+                        event = await anext(stream)
+                except StopAsyncIteration:
+                    return
+                except TimeoutError as error:
+                    raise StreamTimeoutError("no event from the model in time") from error
+                # Thinking deltas carry no text (display is omitted); only text is the answer.
+                if event.type == "content_block_delta" and event.delta.type == "text_delta":
+                    yield event.delta.text
 
     async def title(self, message: str) -> str:
         """Ask the model for a short title for a conversation that starts with this message.

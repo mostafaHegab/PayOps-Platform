@@ -2,8 +2,9 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { AxiosError, AxiosHeaders } from 'axios';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { intersect } from '../../../test/setup';
+import { ApiError } from '../../../lib/api';
 import * as api from '../api';
 import type { Conversation, Message, Turn } from '../api';
 import { CopilotPage } from '../CopilotPage';
@@ -74,6 +75,13 @@ const titles = () =>
     .map((link) => link.querySelector('span')?.textContent);
 const path = () => screen.getByRole('status', { name: 'path' }).textContent;
 
+// The page loads the Markdown renderer lazily. Import it once up front: react-router navigates
+// in a transition, which React holds back until lazy parts are loaded, so a cold import under
+// a busy test run could delay the URL change past waitFor's time.
+beforeAll(async () => {
+  await import('../Markdown');
+});
+
 beforeEach(() => {
   vi.resetAllMocks();
   listConversations.mockResolvedValue({ items: [OLD, OTHER], nextCursor: null });
@@ -142,8 +150,12 @@ it('creates a conversation with the first message, then opens it', async () => {
   await userEvent.type(input(), '  When do we settle?  {Enter}');
 
   await within(chat()).findByText('Daily at 2 AM.');
-  expect(startConversation).toHaveBeenCalledExactlyOnceWith('When do we settle?');
-  expect(path()).toBe('/copilot/c-new');
+  expect(startConversation).toHaveBeenCalledExactlyOnceWith(
+    'When do we settle?',
+    expect.any(Function),
+  );
+  // react-router navigates in a transition: the URL can change just after the answer shows.
+  await waitFor(() => expect(path()).toBe('/copilot/c-new'));
   // The title from the service, in the header and at the top of the list.
   expect(screen.getByRole('heading', { name: 'Settlement times' })).toBeTruthy();
   expect(titles()[0]).toBe('Settlement times');
@@ -214,7 +226,7 @@ it('continues a conversation and moves it to the top of the list', async () => {
   await userEvent.type(input(), 'Code 51?{Enter}');
 
   await within(chat()).findByText('Insufficient funds.');
-  expect(sendMessage).toHaveBeenCalledExactlyOnceWith(OTHER.id, 'Code 51?');
+  expect(sendMessage).toHaveBeenCalledExactlyOnceWith(OTHER.id, 'Code 51?', expect.any(Function));
   expect(chat().textContent).toContain('How long?');
   expect(titles()).toEqual(['Card declines', 'Refund timing']);
 });
@@ -271,6 +283,71 @@ it('shows an answer in the list but not in another chat the user opened meanwhil
   await waitFor(() => expect(titles()[0]).toBe('Refund timing'));
   expect(path()).toBe(`/copilot/${OTHER.id}`);
   expect(chat().textContent).not.toContain('yes, in the other chat');
+});
+
+// ---- Streaming ------------------------------------------------------------------------------
+
+it('shows the answer as it streams in, then the saved turn', async () => {
+  let finish: (value: Turn) => void = () => {};
+  let write: api.OnAnswerText = () => {};
+  sendMessage.mockImplementationOnce((_, __, onText) => {
+    write = onText;
+    return new Promise((r) => (finish = r));
+  });
+  renderAt('/copilot/c-old');
+  await within(chat()).findByText('Refunds take 5 days.');
+
+  await userEvent.type(input(), 'And cards?{Enter}');
+  // Nothing written yet: the loader.
+  expect(within(chat()).getByRole('status', { name: 'Loading' })).toBeTruthy();
+
+  act(() => write('Cards take '));
+  expect((await screen.findByTestId('streaming-answer')).textContent).toContain('Cards take');
+  expect(within(chat()).queryByRole('status', { name: 'Loading' })).toBeNull();
+  act(() => write('3 days.'));
+  await waitFor(() =>
+    expect(screen.getByTestId('streaming-answer').textContent).toContain('Cards take 3 days.'),
+  );
+
+  await act(async () => finish(turn(OLD, 'And cards?', 'Cards take 3 days.')));
+  expect(screen.queryByTestId('streaming-answer')).toBeNull();
+  expect(within(chat()).getAllByText('Cards take 3 days.')).toHaveLength(1);
+});
+
+it('shows a streaming answer only in the conversation it was sent in', async () => {
+  let write: api.OnAnswerText = () => {};
+  sendMessage.mockImplementationOnce((_, __, onText) => {
+    write = onText;
+    return new Promise(() => {});
+  });
+  renderAt('/copilot/c-old');
+  await within(chat()).findByText('Refunds take 5 days.');
+  await userEvent.type(input(), 'And cards?{Enter}');
+  act(() => write('Cards take '));
+  await screen.findByTestId('streaming-answer');
+
+  await userEvent.click(within(sidebar()).getByRole('link', { name: /Card declines/ }));
+
+  await waitFor(() => expect(path()).toBe('/copilot/c-other'));
+  expect(screen.queryByTestId('streaming-answer')).toBeNull();
+  expect(within(chat()).queryByText('And cards?')).toBeNull();
+});
+
+it('drops a half-streamed answer and puts the message back when the stream fails', async () => {
+  sendMessage.mockImplementationOnce(async (_, __, onText) => {
+    onText('Cards take ');
+    throw new ApiError('The model did not answer in time.', 504);
+  });
+  renderAt('/copilot/c-old');
+  await within(chat()).findByText('Refunds take 5 days.');
+
+  await userEvent.type(input(), 'And cards?{Enter}');
+
+  expect((await screen.findByRole('alert')).textContent).toContain(
+    'The model did not answer in time.',
+  );
+  expect(screen.queryByTestId('streaming-answer')).toBeNull();
+  expect(input().value).toBe('And cards?');
 });
 
 // ---- Renaming and deleting --------------------------------------------------------------------

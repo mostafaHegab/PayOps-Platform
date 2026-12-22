@@ -8,7 +8,7 @@ import pytest
 from anthropic import AsyncAnthropic, omit
 
 from app.config import Settings
-from app.copilot import TITLE_MAX_LENGTH, TITLE_SYSTEM_PROMPT, Copilot
+from app.copilot import TITLE_MAX_LENGTH, TITLE_SYSTEM_PROMPT, Copilot, StreamTimeoutError
 
 
 class FakeMessages:
@@ -144,3 +144,143 @@ def test_not_reachable_when_the_lookup_is_too_slow(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr("app.copilot.READINESS_CHECK_TIMEOUT_SECONDS", 0.05)
 
     assert asyncio.run(_copilot_with_models(FakeModels(delay=1)).is_reachable()) is False
+
+
+# ---- Streaming ---------------------------------------------------------------------------------
+
+
+def _text(text: str) -> SimpleNamespace:
+    return SimpleNamespace(
+        type="content_block_delta", delta=SimpleNamespace(type="text_delta", text=text)
+    )
+
+
+class FakeStream:
+    """Stands in for the SDK's stream: events after delays, and whether it was closed."""
+
+    def __init__(self, events: list[tuple[float, SimpleNamespace]]) -> None:
+        self.events = events
+        self.closed = False
+
+    async def __aenter__(self) -> "FakeStream":
+        return self
+
+    async def __aexit__(self, *_: object) -> None:
+        self.closed = True
+
+    async def __anext__(self) -> SimpleNamespace:
+        if not self.events:
+            raise StopAsyncIteration
+        delay, event = self.events.pop(0)
+        await asyncio.sleep(delay)
+        return event
+
+
+class FakeStreamingMessages:
+    def __init__(self, stream: FakeStream) -> None:
+        self.stream_obj = stream
+        self.calls: list[dict[str, object]] = []
+
+    def stream(self, **kwargs: object) -> FakeStream:
+        self.calls.append(kwargs)
+        return self.stream_obj
+
+
+def _streaming(
+    events: list[tuple[float, SimpleNamespace]], idle: float = 1.0, total: float = 5.0
+) -> tuple[Copilot, FakeStreamingMessages]:
+    messages = FakeStreamingMessages(FakeStream(events))
+    settings = Settings(
+        anthropic_model="claude-opus-5-5",
+        anthropic_max_tokens=1000,
+        anthropic_stream_idle_timeout_seconds=idle,
+        anthropic_stream_total_timeout_seconds=total,
+    )
+    return Copilot(cast(AsyncAnthropic, SimpleNamespace(messages=messages)), settings), messages
+
+
+async def _collect(copilot: Copilot) -> list[str]:
+    return [
+        text
+        async for text in copilot.stream_answer([("user", "Hi"), ("assistant", "Hello")], "More?")
+    ]
+
+
+def test_stream_yields_only_the_text_pieces_in_order() -> None:
+    copilot, messages = _streaming(
+        [
+            (0, SimpleNamespace(type="message_start")),
+            (
+                0,
+                SimpleNamespace(
+                    type="content_block_delta",
+                    delta=SimpleNamespace(type="thinking_delta", thinking=""),
+                ),
+            ),
+            (0, _text("Refunds ")),
+            (0, _text("take 5 days.")),
+            (0, SimpleNamespace(type="message_stop")),
+        ]
+    )
+
+    assert asyncio.run(_collect(copilot)) == ["Refunds ", "take 5 days."]
+    call = messages.calls[0]
+    assert call["model"] == "claude-opus-5-5"
+    assert call["messages"] == [
+        {"role": "user", "content": "Hi"},
+        {"role": "assistant", "content": "Hello"},
+        {"role": "user", "content": "More?"},
+    ]
+    assert messages.stream_obj.closed
+
+
+def test_stream_times_out_when_the_model_goes_quiet() -> None:
+    copilot, messages = _streaming([(0, _text("Refunds ")), (0.5, _text("late"))], idle=0.05)
+
+    with pytest.raises(StreamTimeoutError):
+        asyncio.run(_collect(copilot))
+    assert messages.stream_obj.closed
+
+
+def test_stream_times_out_past_the_total_limit_even_if_never_idle() -> None:
+    # Every gap (0.04 s) is under the idle limit, but together they pass the total (0.15 s).
+    copilot, messages = _streaming([(0.04, _text("x")) for _ in range(10)], idle=0.1, total=0.15)
+
+    received: list[str] = []
+
+    async def consume() -> None:
+        async for text in copilot.stream_answer([], "hi"):
+            received.append(text)
+
+    with pytest.raises(StreamTimeoutError):
+        asyncio.run(consume())
+    assert 0 < len(received) < 10
+    assert messages.stream_obj.closed
+
+
+def test_stopping_the_consumer_closes_the_stream() -> None:
+    copilot, messages = _streaming([(0, _text("a")), (0, _text("b"))])
+
+    async def first_only() -> None:
+        answer = copilot.stream_answer([], "hi")
+        assert await anext(answer) == "a"
+        # What Starlette's cancellation amounts to for the generator: it is closed early.
+        await answer.aclose()  # type: ignore[attr-defined]
+
+    asyncio.run(first_only())
+    assert messages.stream_obj.closed
+
+
+def test_cancelling_a_wait_closes_the_stream() -> None:
+    # A disconnect: Starlette cancels the task while it waits for the model's next event.
+    copilot, messages = _streaming([(0, _text("a")), (10, _text("never"))], idle=20, total=30)
+
+    async def disconnect() -> None:
+        task = asyncio.create_task(_collect(copilot))
+        await asyncio.sleep(0.05)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(disconnect())
+    assert messages.stream_obj.closed

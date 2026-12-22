@@ -42,6 +42,15 @@ class Settings(BaseSettings):
     # The proxies in front wait 18 s (console nginx) and 20 s (ingress), so the call has to
     # end before them. Raise them together.
     anthropic_timeout_seconds: float = Field(default=15.0, gt=0)
+    # A streamed answer (Accept: text/event-stream) keeps the connection busy while it is
+    # written, so one total limit below the proxies' 18 s would cut long answers. Instead:
+    # - idle: the longest wait for the next event from the model. The proxies' timeouts are
+    #   between two reads, not for the whole response, so this one must stay below 18 s.
+    # - total: the whole answer, from the request to its last event (the browser gives up a
+    #   little after it). GKE's load balancer limits a whole response to 30 s by default: raise
+    #   its timeoutSec above this before the console runs there.
+    anthropic_stream_idle_timeout_seconds: float = Field(default=15.0, gt=0)
+    anthropic_stream_total_timeout_seconds: float = Field(default=60.0, gt=0)
 
     # PostgreSQL: the service's own database and role (infra/postgres/initdb), same variable
     # names as the NestJS services. The password has no default: it must come from .env or

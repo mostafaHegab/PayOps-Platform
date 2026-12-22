@@ -1,5 +1,6 @@
 import asyncio
 import uuid
+from collections.abc import AsyncIterator
 from typing import cast
 
 import anthropic
@@ -9,8 +10,11 @@ from app.conversations.models import Conversation, Message, MessageRole
 from app.conversations.repository import ConversationRepository, Turn
 from app.conversations.service import (
     HISTORY_MESSAGES,
+    AnswerDelta,
     ConversationNotFoundError,
     ConversationService,
+    StreamEvent,
+    TurnSaved,
 )
 from app.copilot import TITLE_MAX_LENGTH, Copilot
 from tests.conftest import make_conversation, make_message
@@ -27,6 +31,7 @@ class FakeCopilot:
         self.answer_delay = 0.0
         self.histories: list[list[tuple[str, str]]] = []
         self.title_cancelled = False
+        self.stream_pieces = ["Hi", "!"]
 
     async def answer(self, history: list[tuple[str, str]], message: str) -> str:
         self.histories.append(list(history))
@@ -34,6 +39,17 @@ class FakeCopilot:
         if self.answer_error:
             raise self.answer_error
         return self.answer_text
+
+    async def stream_answer(
+        self, history: list[tuple[str, str]], message: str
+    ) -> AsyncIterator[str]:
+        """Yields stream_pieces, answer_delay apart; then raises answer_error, if set."""
+        self.histories.append(list(history))
+        for piece in self.stream_pieces:
+            await asyncio.sleep(self.answer_delay)
+            yield piece
+        if self.answer_error:
+            raise self.answer_error
 
     async def title(self, message: str) -> str:
         try:
@@ -259,3 +275,96 @@ def test_delete_an_unknown_conversation_is_not_found() -> None:
 
     with pytest.raises(ConversationNotFoundError):
         asyncio.run(service.delete(uuid.uuid4()))
+
+
+# ---- Streaming ---------------------------------------------------------------------------------
+
+
+async def _drain(events: AsyncIterator[StreamEvent]) -> list[StreamEvent]:
+    return [event async for event in events]
+
+
+def test_start_stream_yields_the_pieces_then_saves_the_whole_turn() -> None:
+    service, repository, _ = _service()
+
+    events = asyncio.run(_drain(service.start_stream("hello")))
+
+    assert events[:2] == [AnswerDelta("Hi"), AnswerDelta("!")]
+    assert isinstance(events[2], TurnSaved)
+    assert len(events) == 3
+    # Saved once, at the end, with the joined answer and the title.
+    assert repository.created == [("Greeting", "hello", "Hi!")]
+
+
+def test_start_stream_saves_nothing_when_the_answer_fails_midway() -> None:
+    service, repository, copilot = _service()
+    copilot.answer_error = _api_error()
+    copilot.answer_delay = 0.0
+    received: list[StreamEvent] = []
+
+    async def consume() -> None:
+        async for event in service.start_stream("hello"):
+            received.append(event)
+
+    with pytest.raises(anthropic.APIConnectionError):
+        asyncio.run(consume())
+
+    assert received == [AnswerDelta("Hi"), AnswerDelta("!")]
+    assert repository.created == []
+    assert copilot.title_cancelled
+
+
+def test_start_stream_stopped_early_saves_nothing_and_cancels_the_title() -> None:
+    # The client disconnected after the first piece.
+    service, repository, copilot = _service()
+
+    async def first_only() -> None:
+        events = service.start_stream("hello")
+        assert await anext(events) == AnswerDelta("Hi")
+        await events.aclose()  # type: ignore[attr-defined]
+
+    asyncio.run(first_only())
+
+    assert repository.created == []
+    assert copilot.title_cancelled
+
+
+def test_reply_stream_checks_the_conversation_before_streaming() -> None:
+    service, _, copilot = _service()
+
+    with pytest.raises(ConversationNotFoundError):
+        asyncio.run(service.reply_stream(uuid.uuid4(), "hi"))
+
+    assert copilot.histories == []
+
+
+def test_reply_stream_sends_the_history_and_saves_at_the_end() -> None:
+    service, repository, copilot = _service()
+    conversation = make_conversation()
+    repository.conversation = conversation
+    repository.history = [
+        make_message(conversation, MessageRole.USER, "Capital of France?", 1),
+        make_message(conversation, MessageRole.ASSISTANT, "Paris.", 2),
+    ]
+
+    async def run() -> list[StreamEvent]:
+        return await _drain(await service.reply_stream(conversation.id, "And Spain?"))
+
+    events = asyncio.run(run())
+
+    assert copilot.histories == [[("user", "Capital of France?"), ("assistant", "Paris.")]]
+    assert isinstance(events[-1], TurnSaved)
+    assert repository.added == [(conversation.id, "And Spain?", "Hi!")]
+
+
+def test_reply_stream_to_a_conversation_deleted_meanwhile_is_not_found() -> None:
+    service, repository, _ = _service()
+    conversation = make_conversation()
+    repository.conversation = conversation
+    repository.deleted_before_save = True
+
+    async def run() -> list[StreamEvent]:
+        return await _drain(await service.reply_stream(conversation.id, "hi"))
+
+    with pytest.raises(ConversationNotFoundError):
+        asyncio.run(run())

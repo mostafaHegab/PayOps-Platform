@@ -136,11 +136,15 @@ a Claude model and shows its answer. Conversations are saved.
   separate chunk, downloaded with the first answer.
 
 - Enter sends and Shift+Enter starts a new line, one message at a time, up to 4000 characters.
-- If sending fails, the message goes back into the box.
+- Answers **stream**: the loader shows until the first words arrive, then the answer is written
+  as the model produces it (as Markdown, re-rendered as it grows). The chat follows it down
+  unless you scroll up to read. It shows only in the conversation it was sent in.
+- If sending fails, the message goes back into the box. A half-written answer that fails (a
+  timeout, an error, a dropped connection) disappears: nothing of that turn is saved.
 - An answer that arrives after you opened another conversation isn't lost: it is saved, and
   its conversation moves to the top of the list.
 - There is no login yet, so everyone sees every conversation.
-- Planned: streaming, citations, approval cards and feedback.
+- Planned: citations, approval cards and feedback.
 
 **Services Health** (`/dashboard/services-health`) has a card for the webhook API, the ledger worker
 and the AI Copilot, from each service's `/readyz`:
@@ -988,6 +992,23 @@ uv run ruff check . && uv run mypy .
   conversation, the conversation itself) is then saved in one transaction, so a failed call saves
   nothing and no conversation is ever empty. Messages are sent **unmasked** (no masking of card
   numbers, IBANs or emails): synthetic data only.
+- **Streaming.** With `Accept: text/event-stream`, both POSTs answer `200` with server-sent events
+  instead of the JSON `201` (`curl -N -H 'Accept: text/event-stream' ...`):
+  - `event: delta`, `data: {"text":"..."}`: the next piece of the answer, as the model writes it;
+  - then `event: done` with the saved turn (the 201's body), or `event: error` with
+    `{"message":"...","status":...}` (the status the same failure gets without streaming: 404,
+    502, 504, 500) and nothing saved.
+
+  A bad body (`422`) or an unknown conversation (`404`) is still a plain JSON error, before the
+  stream. The turn is saved only after the last piece, as without streaming. If the client
+  disconnects, the model call is cancelled (no more tokens generated) and nothing is saved.
+  Limits: no event from the model for 15 s, or 60 s for the whole answer, ends it with a `504`
+  error event. 15 s stays under the proxies' read timeouts (18 s nginx, 20 s ingress), which
+  apply between two reads, not to the whole response; the console gives up after 65 s. The
+  service sends `X-Accel-Buffering: no` so nginx passes each event on at once. GKE's load
+  balancer limits a whole response to 30 s by default: raise its backend `timeoutSec` above 60 s
+  before the console runs there.
+
 - **Errors** are `{"message":"..."}`: `504` when the model doesn't answer within the timeout, `502`
   for any other model error (API error, rate limit, missing or invalid credentials). Details are
   logged, not returned.
@@ -1009,19 +1030,21 @@ Its in-cluster Postgres also needs the `ai_copilot` database: the init script ru
 volume, so run the SQL above in the postgres pod
 (`kubectl -n payops exec -i postgres-0 -- psql -U payops -d payops -v name=ai_copilot -v password=ai-copilot-local`, then the three statements).
 
-| Variable                             | Default           | Meaning                                                                |
-| ------------------------------------ | ----------------- | ---------------------------------------------------------------------- |
-| `ANTHROPIC_API_KEY`                  | (empty)           | Your Anthropic API key; never logged                                   |
-| `ANTHROPIC_MODEL`                    | `claude-opus-5-5` | Model ID                                                               |
-| `ANTHROPIC_MAX_TOKENS`               | `1000`            | Output cap per answer (and per title)                                  |
-| `ANTHROPIC_TIMEOUT_SECONDS`          | `15`              | No retries; under the console nginx (18 s) and ingress (20 s) timeouts |
-| `POSTGRES_HOST`                      | `127.0.0.1`       | Not `localhost`: on Windows that tries IPv6 first (~2 s to fall back)  |
-| `POSTGRES_PORT`                      | `5432`            | `54321` for `pnpm compose:infra` (in `.env.example`)                   |
-| `POSTGRES_USER` / `POSTGRES_DB`      | `ai_copilot`      | The service's role and database                                        |
-| `POSTGRES_PASSWORD`                  | (required)        | The role's password                                                    |
-| `POSTGRES_POOL_SIZE`                 | `5`               | Connections per pod (a hard cap)                                       |
-| `POSTGRES_CONNECT_TIMEOUT_SECONDS`   | `5`               | Connecting, and waiting for a free pooled connection                   |
-| `POSTGRES_STATEMENT_TIMEOUT_SECONDS` | `5`               | Per statement, enforced by the client and the server                   |
+| Variable                                 | Default           | Meaning                                                                              |
+| ---------------------------------------- | ----------------- | ------------------------------------------------------------------------------------ |
+| `ANTHROPIC_API_KEY`                      | (empty)           | Your Anthropic API key; never logged                                                 |
+| `ANTHROPIC_MODEL`                        | `claude-opus-5-5` | Model ID                                                                             |
+| `ANTHROPIC_MAX_TOKENS`                   | `1000`            | Output cap per answer (and per title)                                                |
+| `ANTHROPIC_TIMEOUT_SECONDS`              | `15`              | No retries; under the console nginx (18 s) and ingress (20 s) timeouts               |
+| `ANTHROPIC_STREAM_IDLE_TIMEOUT_SECONDS`  | `15`              | Streaming: longest wait for the model's next event; under the proxies' read timeouts |
+| `ANTHROPIC_STREAM_TOTAL_TIMEOUT_SECONDS` | `60`              | Streaming: the whole answer; the console waits 65 s (`STREAM_TIMEOUT_MS`)            |
+| `POSTGRES_HOST`                          | `127.0.0.1`       | Not `localhost`: on Windows that tries IPv6 first (~2 s to fall back)                |
+| `POSTGRES_PORT`                          | `5432`            | `54321` for `pnpm compose:infra` (in `.env.example`)                                 |
+| `POSTGRES_USER` / `POSTGRES_DB`          | `ai_copilot`      | The service's role and database                                                      |
+| `POSTGRES_PASSWORD`                      | (required)        | The role's password                                                                  |
+| `POSTGRES_POOL_SIZE`                     | `5`               | Connections per pod (a hard cap)                                                     |
+| `POSTGRES_CONNECT_TIMEOUT_SECONDS`       | `5`               | Connecting, and waiting for a free pooled connection                                 |
+| `POSTGRES_STATEMENT_TIMEOUT_SECONDS`     | `5`               | Per statement, enforced by the client and the server                                 |
 
 `APP_ENV` takes the same values as in the other services (default `local`). Swagger UI (`/docs`) and
 `/openapi.json` are off in `pre-production` and `production`.

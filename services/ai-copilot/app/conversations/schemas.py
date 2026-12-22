@@ -102,6 +102,21 @@ class MessagePage(ApiModel):
     next_cursor: str | None
 
 
+class DeltaOut(ApiModel):
+    """Data of a `delta` event: the next piece of the answer (Markdown, split anywhere)."""
+
+    text: str
+
+
+class StreamErrorOut(ApiModel):
+    """Data of an `error` event: the stream failed after it started; nothing was saved."""
+
+    message: str
+    # The status the same failure gets without streaming (404, 502, 504, 500): the response's
+    # own status was already sent, as 200.
+    status: int
+
+
 class ErrorOut(BaseModel):
     """Body of an error. `message`, as in the NestJS services: the console shows it."""
 

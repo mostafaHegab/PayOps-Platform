@@ -1,5 +1,6 @@
 import axios from 'axios';
-import { api } from '../../lib/api';
+import { api, ApiError } from '../../lib/api';
+import { readEvents } from '../../lib/sse';
 
 /** The service's limit for one message. */
 export const MAX_MESSAGE_LENGTH = 4000;
@@ -44,7 +45,76 @@ const BASE = '/v1/conversations';
 
 /** The request failed because the conversation doesn't exist (deleted, or a wrong link). */
 export function isNotFound(error: unknown): boolean {
+  if (error instanceof ApiError) return error.status === 404;
   return axios.isAxiosError(error) && error.response?.status === 404;
+}
+
+/**
+ * Give up on a streamed answer after 65 s: the service's own total limit (60 s,
+ * ANTHROPIC_STREAM_TOTAL_TIMEOUT_SECONDS) plus a margin, so its error event arrives first.
+ * Raise them together. A stall is the service's to catch (its idle limit, 15 s).
+ */
+const STREAM_TIMEOUT_MS = 65_000;
+
+/** Receives each piece of the answer as the model writes it (Markdown, split anywhere). */
+export type OnAnswerText = (text: string) => void;
+
+/**
+ * Sends a message and reads the answer as server-sent events: `delta` pieces, then `done`
+ * with the saved turn, or `error`. fetch, not axios: axios can't read a response body as it
+ * arrives in the browser. Nothing is saved unless `done` arrives.
+ *
+ * @throws ApiError the API's error (before the stream: its status; during it: the error
+ *   event's), a timeout, or a stream that ended without `done`.
+ */
+async function streamTurn(path: string, message: string, onText: OnAnswerText): Promise<Turn> {
+  let response: Response;
+  try {
+    response = await fetch(`/api${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+      body: JSON.stringify({ message }),
+      // Covers the whole exchange, body included: reading it fails once the time is up.
+      signal: AbortSignal.timeout(STREAM_TIMEOUT_MS),
+    });
+  } catch (err) {
+    throw toApiError(err);
+  }
+  if (!response.ok) {
+    // Before the stream: a JSON body, {"message": ...} (404, 422).
+    const body = (await response.json().catch(() => null)) as { message?: unknown } | null;
+    const text = typeof body?.message === 'string' ? body.message : 'Something went wrong.';
+    throw new ApiError(text, response.status);
+  }
+  if (!response.body) {
+    throw new ApiError('Something went wrong.', 500);
+  }
+  try {
+    for await (const event of readEvents(response.body)) {
+      const data: unknown = JSON.parse(event.data);
+      if (event.name === 'delta') {
+        onText((data as { text: string }).text);
+      } else if (event.name === 'done') {
+        return data as Turn;
+      } else if (event.name === 'error') {
+        const failure = data as { message: string; status: number };
+        throw new ApiError(failure.message, failure.status);
+      }
+    }
+  } catch (err) {
+    throw toApiError(err);
+  }
+  // The connection closed early (a proxy, or the service stopped): nothing was saved.
+  throw new ApiError('The answer was cut off. Please send the message again.', 502);
+}
+
+/** fetch's own failures as an ApiError with a message worth showing. */
+function toApiError(err: unknown): ApiError {
+  if (err instanceof ApiError) return err;
+  if (err instanceof DOMException && err.name === 'TimeoutError') {
+    return new ApiError('The model did not answer in time.', 504);
+  }
+  return new ApiError("Couldn't reach the AI Copilot.", 0);
 }
 
 /** Conversations, the most recently active first. */
@@ -69,18 +139,18 @@ export async function listMessages(id: string, cursor: string | null): Promise<P
   return response.data;
 }
 
-/** Starts a conversation with its first message; the service titles it. */
-export async function startConversation(message: string): Promise<Turn> {
-  const response = await api.post<Turn>(BASE, { message });
-  return response.data;
+/** Starts a conversation with its first message, streaming the answer; the service titles it. */
+export async function startConversation(message: string, onText: OnAnswerText): Promise<Turn> {
+  return streamTurn(BASE, message, onText);
 }
 
-/** Sends a message in an existing conversation; the model sees its recent history. */
-export async function sendMessage(id: string, message: string): Promise<Turn> {
-  const response = await api.post<Turn>(`${BASE}/${encodeURIComponent(id)}/messages`, {
-    message,
-  });
-  return response.data;
+/** Sends a message in an existing conversation, streaming the answer (with recent history). */
+export async function sendMessage(
+  id: string,
+  message: string,
+  onText: OnAnswerText,
+): Promise<Turn> {
+  return streamTurn(`${BASE}/${encodeURIComponent(id)}/messages`, message, onText);
 }
 
 /** Gives a conversation a new title. Its place in the list doesn't change. */

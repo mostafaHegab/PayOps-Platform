@@ -33,6 +33,15 @@ import styles from './CopilotPage.module.css';
 // so the other dashboard pages don't load it. Until then the answer shows as plain text.
 const Markdown = lazy(() => import('./Markdown').then((module) => ({ default: module.Markdown })));
 
+/** A message waiting for its saved turn. */
+interface Pending {
+  /** The conversation it was sent in; undefined: the first message of a new one. */
+  target: string | undefined;
+  question: string;
+  /** The answer so far, as it streams in. */
+  answer: string;
+}
+
 /**
  * Conversations with the AI Copilot, at /dashboard/copilot (a new chat) and
  * /dashboard/copilot/:conversationId. A new conversation is saved only with its first message,
@@ -44,8 +53,8 @@ export function CopilotPage() {
   const list = useConversationList();
   const chat = useConversation(conversationId);
   const [draft, setDraft] = useState('');
-  // The message being answered, shown until the saved turn comes back.
-  const [pending, setPending] = useState<string | null>(null);
+  // The message being answered and the answer so far, shown until the saved turn arrives.
+  const [pending, setPending] = useState<Pending | null>(null);
   const [error, setError] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   // The route's conversation now, read when an answer arrives (the user may have moved on).
@@ -54,20 +63,33 @@ export function CopilotPage() {
     currentId.current = conversationId;
   });
 
-  // Scroll: to the end when messages are added at the end; where it was when older ones are
-  // added above (distance from the bottom is kept, so the view doesn't jump). Layout effect:
-  // before the browser paints, so neither shows a jump.
+  // Scroll: to the end when messages are added at the end, unless the user scrolled up to
+  // read (an answer streams in many small updates and would pull them back down each time);
+  // where it was when older ones are added above (distance from the bottom is kept, so the
+  // view doesn't jump). Layout effect: before the browser paints, so neither shows a jump.
   const fromBottom = useRef<number | null>(null);
+  const atBottom = useRef(true);
   useLayoutEffect(() => {
     const element = listRef.current;
     if (!element) return;
     if (fromBottom.current !== null) {
       element.scrollTop = element.scrollHeight - fromBottom.current;
       fromBottom.current = null;
-    } else {
+    } else if (atBottom.current) {
       element.scrollTop = element.scrollHeight;
     }
   }, [chat.messages, pending]);
+  // Another conversation opens at its end.
+  useLayoutEffect(() => {
+    atBottom.current = true;
+  }, [conversationId]);
+
+  function handleScroll() {
+    const element = listRef.current;
+    if (!element) return;
+    // A few pixels of slack: rounding, and the last line partly shown.
+    atBottom.current = element.scrollHeight - element.scrollTop - element.clientHeight < 40;
+  }
 
   function loadOlder() {
     const element = listRef.current;
@@ -83,9 +105,15 @@ export function CopilotPage() {
     const target = conversationId;
     setError(null);
     setDraft('');
-    setPending(text);
+    setPending({ target, question: text, answer: '' });
+    // Sending means following the answer, even if the user had scrolled up.
+    atBottom.current = true;
+    const onText = (piece: string) =>
+      setPending((current) => current && { ...current, answer: current.answer + piece });
     try {
-      const turn = target ? await sendMessage(target, text) : await startConversation(text);
+      const turn = target
+        ? await sendMessage(target, text, onText)
+        : await startConversation(text, onText);
       list.moveToTop(turn.conversation);
       // Still on the chat it was sent from? Then show it (otherwise it is in the list).
       if (currentId.current === target) {
@@ -147,6 +175,8 @@ export function CopilotPage() {
 
   const sending = pending !== null;
   const isNew = conversationId === undefined;
+  // Shown only in the chat it was sent from (the user may have opened another meanwhile).
+  const shownPending = pending !== null && pending.target === conversationId ? pending : null;
 
   return (
     <>
@@ -174,7 +204,14 @@ export function CopilotPage() {
 
         <section className={styles.chat}>
           {/* role="log": screen readers announce new messages. tabIndex: scrolls by keyboard. */}
-          <div ref={listRef} className={styles.messages} role="log" aria-label="Chat" tabIndex={0}>
+          <div
+            ref={listRef}
+            className={styles.messages}
+            role="log"
+            aria-label="Chat"
+            tabIndex={0}
+            onScroll={handleScroll}
+          >
             {!isNew && !chat.loading && (
               <InfiniteScrollTrigger
                 root={listRef}
@@ -204,13 +241,29 @@ export function CopilotPage() {
                 )}
               </div>
             ))}
-            {pending !== null && (
+            {shownPending && (
               <>
                 <div className={`${styles.message} ${styles.user}`}>
                   <span className={styles.sender}>You</span>
-                  {pending}
+                  {shownPending.question}
                 </div>
-                <Spinner />
+                {/* The loader until the first piece arrives, then the answer as it is written
+                    (Markdown re-rendered as it grows; an unclosed **bold** shows as text until
+                    its end arrives). aria-busy: screen readers wait for the whole answer. */}
+                {shownPending.answer === '' ? (
+                  <Spinner />
+                ) : (
+                  <div
+                    className={`${styles.message} ${styles.assistant}`}
+                    aria-busy="true"
+                    data-testid="streaming-answer"
+                  >
+                    <span className={styles.sender}>Copilot</span>
+                    <Suspense fallback={shownPending.answer}>
+                      <Markdown text={shownPending.answer} />
+                    </Suspense>
+                  </div>
+                )}
               </>
             )}
           </div>

@@ -2,24 +2,33 @@
 
 import logging
 import uuid
+from collections.abc import AsyncIterator
 from typing import Annotated, Any
 
 import anthropic
 from fastapi import APIRouter, Depends, FastAPI, Query, Request, Response, status
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
 from app.api.dependencies import get_conversation_service
 from app.conversations.schemas import (
     ConversationOut,
     ConversationPage,
+    DeltaOut,
     ErrorOut,
     MessageOut,
     MessagePage,
     RenameConversationRequest,
     SendMessageRequest,
+    StreamErrorOut,
     TurnOut,
 )
-from app.conversations.service import ConversationNotFoundError, ConversationService
+from app.conversations.service import (
+    AnswerDelta,
+    ConversationNotFoundError,
+    ConversationService,
+    StreamEvent,
+)
+from app.copilot import StreamTimeoutError
 from app.pagination import InvalidCursorError
 
 logger = logging.getLogger(__name__)
@@ -41,6 +50,21 @@ MODEL_ERRORS: Responses = {
     502: {"model": ErrorOut, "description": "The Anthropic API call failed; nothing was saved"},
     504: {"model": ErrorOut, "description": "The model did not answer in time; nothing was saved"},
 }
+STREAM: Responses = {
+    200: {
+        "description": (
+            "With `Accept: text/event-stream`: server-sent events. `delta` events "
+            '(`{"text"}`, the answer as it is written), then `done` (the saved turn, as in '
+            'the 201) or `error` (`{"message", "status"}`, nothing saved).'
+        ),
+        "content": {"text/event-stream": {}},
+    }
+}
+
+# The same texts as the error handlers below, for errors inside a stream.
+NOT_FOUND_MESSAGE = "Conversation not found."
+TIMEOUT_MESSAGE = "The model did not answer in time."
+UNAVAILABLE_MESSAGE = "The model is unavailable."
 
 
 @router.get("", responses=BAD_CURSOR)
@@ -54,9 +78,23 @@ async def list_conversations(
     )
 
 
-@router.post("", status_code=status.HTTP_201_CREATED, responses=MODEL_ERRORS)
-async def start_conversation(body: SendMessageRequest, service: Service) -> TurnOut:
+def _wants_stream(request: Request) -> bool:
+    """The client asked for server-sent events (Accept: text/event-stream)."""
+    return "text/event-stream" in request.headers.get("accept", "")
+
+
+@router.post(
+    "",
+    status_code=status.HTTP_201_CREATED,
+    response_model=TurnOut,
+    responses={**MODEL_ERRORS, **STREAM},
+)
+async def start_conversation(
+    body: SendMessageRequest, service: Service, request: Request
+) -> TurnOut | StreamingResponse:
     """Start a conversation with its first message. The model answers and titles it."""
+    if _wants_stream(request):
+        return _event_stream(service.start_stream(body.message))
     return TurnOut.of(await service.start(body.message))
 
 
@@ -101,13 +139,67 @@ async def list_messages(
 @router.post(
     "/{conversation_id}/messages",
     status_code=status.HTTP_201_CREATED,
-    responses={**NOT_FOUND, **MODEL_ERRORS},
+    response_model=TurnOut,
+    responses={**NOT_FOUND, **MODEL_ERRORS, **STREAM},
 )
 async def send_message(
-    conversation_id: uuid.UUID, body: SendMessageRequest, service: Service
-) -> TurnOut:
+    conversation_id: uuid.UUID, body: SendMessageRequest, service: Service, request: Request
+) -> TurnOut | StreamingResponse:
     """Continue a conversation: the model answers with the recent history as context."""
+    if _wants_stream(request):
+        # Awaited here: an unknown conversation is a plain 404, before the stream starts.
+        return _event_stream(await service.reply_stream(conversation_id, body.message))
     return TurnOut.of(await service.reply(conversation_id, body.message))
+
+
+def _event_stream(events: AsyncIterator[StreamEvent]) -> StreamingResponse:
+    """Send a turn's events as server-sent events. 200, not 201: nothing exists yet when the
+    status goes out (the turn is saved at the end), and a failure comes as an `error` event.
+    """
+    return StreamingResponse(
+        _sse(events),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            # nginx (the console's proxy) buffers responses by default, which would hold the
+            # events back; this header turns buffering off for this response only.
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+async def _sse(events: AsyncIterator[StreamEvent]) -> AsyncIterator[str]:
+    """Format the events; turn a failure into a last `error` event.
+
+    Once the 200 is sent, the exception handlers can't answer any more, so failures are
+    mapped here, with the same texts. When the client disconnects, Starlette cancels this
+    generator; the CancelledError isn't caught (it's not an Exception), so it reaches the
+    model call and stops it.
+    """
+    try:
+        async for event in events:
+            if isinstance(event, AnswerDelta):
+                yield _event("delta", DeltaOut(text=event.text))
+            else:
+                yield _event("done", TurnOut.of(event.turn))
+    except ConversationNotFoundError:
+        yield _event("error", StreamErrorOut(message=NOT_FOUND_MESSAGE, status=404))
+    except (StreamTimeoutError, anthropic.APITimeoutError):
+        logger.warning("anthropic stream timed out")
+        yield _event("error", StreamErrorOut(message=TIMEOUT_MESSAGE, status=504))
+    except anthropic.AnthropicError:
+        logger.error("anthropic stream failed", exc_info=True)
+        yield _event("error", StreamErrorOut(message=UNAVAILABLE_MESSAGE, status=502))
+    except Exception:
+        # E.g. the database, when saving the turn. Without an event the client would only see
+        # the stream end early.
+        logger.exception("streamed turn failed")
+        yield _event("error", StreamErrorOut(message="Something went wrong.", status=500))
+
+
+def _event(name: str, data: DeltaOut | TurnOut | StreamErrorOut) -> str:
+    """One server-sent event. The JSON has no newlines, so it fits on one data: line."""
+    return f"event: {name}\ndata: {data.model_dump_json(by_alias=True)}\n\n"
 
 
 def register_error_handlers(app: FastAPI) -> None:
@@ -120,18 +212,18 @@ def register_error_handlers(app: FastAPI) -> None:
         return JSONResponse(status_code=status_code, content=ErrorOut(message=message).model_dump())
 
     async def not_found(_: Request, __: Exception) -> JSONResponse:
-        return error(404, "Conversation not found.")
+        return error(404, NOT_FOUND_MESSAGE)
 
     async def bad_cursor(_: Request, __: Exception) -> JSONResponse:
         return error(400, "Invalid cursor.")
 
     async def timed_out(_: Request, __: Exception) -> JSONResponse:
         logger.warning("anthropic request timed out")
-        return error(504, "The model did not answer in time.")
+        return error(504, TIMEOUT_MESSAGE)
 
     async def model_failed(_: Request, exc: Exception) -> JSONResponse:
         logger.error("anthropic request failed", exc_info=exc)
-        return error(502, "The model is unavailable.")
+        return error(502, UNAVAILABLE_MESSAGE)
 
     app.add_exception_handler(ConversationNotFoundError, not_found)
     app.add_exception_handler(InvalidCursorError, bad_cursor)

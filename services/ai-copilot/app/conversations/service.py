@@ -3,6 +3,8 @@
 import asyncio
 import logging
 import uuid
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
 
 import anthropic
 
@@ -19,6 +21,23 @@ HISTORY_MESSAGES = 40
 
 class ConversationNotFoundError(Exception):
     """No conversation with this id."""
+
+
+@dataclass(frozen=True)
+class AnswerDelta:
+    """The next piece of a streamed answer."""
+
+    text: str
+
+
+@dataclass(frozen=True)
+class TurnSaved:
+    """The last event of a stream: the whole turn, saved."""
+
+    turn: Turn
+
+
+type StreamEvent = AnswerDelta | TurnSaved
 
 
 class ConversationService:
@@ -67,15 +86,85 @@ class ConversationService:
             model, so a wrong id costs nothing).
         :raises anthropic.AnthropicError: The answer failed; nothing is saved.
         """
+        history = await self._history(conversation_id)
+        answer = await self._copilot.answer(history, message)
+        return await self._save_reply(conversation_id, message, answer)
+
+    async def start_stream(self, message: str) -> AsyncIterator[StreamEvent]:
+        """start(), streamed: the answer's pieces as they come, then the saved turn.
+
+        As in start(), the title is asked for at the same time, and nothing is saved until
+        the whole answer is in. If the consumer stops early (the client disconnected), the
+        model call and the title call are cancelled and nothing is saved.
+
+        :param message: The user's first message.
+        :returns: AnswerDelta events, then one TurnSaved.
+        :raises StreamTimeoutError: The answer stalled or took too long; nothing is saved.
+        :raises anthropic.AnthropicError: The answer failed; nothing is saved.
+        """
+        # A plain task, not a TaskGroup: a TaskGroup can't stay open across the yields below
+        # (its cancellation would land in the consumer). The finally does the cleanup instead.
+        title = asyncio.create_task(self._title(message))
+        try:
+            parts: list[str] = []
+            async for text in self._copilot.stream_answer([], message):
+                parts.append(text)
+                yield AnswerDelta(text)
+            # Usually done by now (a title is short); _title never raises.
+            title_text = await title
+        finally:
+            # Answer failed, or the client left: stop the title call too. No-op once it's done.
+            title.cancel()
+        turn = await self.repository.create_conversation(title_text, message, "".join(parts))
+        yield TurnSaved(turn)
+
+    async def reply_stream(
+        self, conversation_id: uuid.UUID, message: str
+    ) -> AsyncIterator[StreamEvent]:
+        """reply(), streamed. Checks the conversation and loads its history first, on await.
+
+        So an unknown id raises here, before any response is sent (a plain 404), and the
+        returned stream starts with the model call.
+
+        :param conversation_id: The conversation.
+        :param message: The user's message.
+        :returns: AnswerDelta events, then one TurnSaved.
+        :raises ConversationNotFoundError: No such conversation (on await, before streaming),
+            or it was deleted while the model was answering (from the stream).
+        :raises StreamTimeoutError: From the stream; nothing is saved.
+        :raises anthropic.AnthropicError: From the stream; nothing is saved.
+        """
+        history = await self._history(conversation_id)
+        return self._reply_events(conversation_id, history, message)
+
+    async def _reply_events(
+        self, conversation_id: uuid.UUID, history: list[tuple[str, str]], message: str
+    ) -> AsyncIterator[StreamEvent]:
+        """The stream of reply_stream(): the answer's pieces, then the saved turn."""
+        parts: list[str] = []
+        async for text in self._copilot.stream_answer(history, message):
+            parts.append(text)
+            yield AnswerDelta(text)
+        yield TurnSaved(await self._save_reply(conversation_id, message, "".join(parts)))
+
+    async def _history(self, conversation_id: uuid.UUID) -> list[tuple[str, str]]:
+        """The conversation's recent messages as (role, content), oldest first.
+
+        :raises ConversationNotFoundError: No such conversation (checked before any model
+            call, so a wrong id costs nothing).
+        """
         if await self.repository.get_conversation(conversation_id) is None:
             raise ConversationNotFoundError(str(conversation_id))
         history = await self.repository.recent_messages(conversation_id, HISTORY_MESSAGES)
-        answer = await self._copilot.answer(
-            [(item.role, item.content) for item in history], message
-        )
+        return [(item.role, item.content) for item in history]
+
+    async def _save_reply(self, conversation_id: uuid.UUID, message: str, answer: str) -> Turn:
+        """Save a turn of an existing conversation.
+
+        :raises ConversationNotFoundError: Deleted while the model was answering.
+        """
         turn = await self.repository.add_turn(conversation_id, message, answer)
         if turn is None:
-            # Deleted while the model was answering (no delete endpoint yet, but possible in SQL).
             raise ConversationNotFoundError(str(conversation_id))
         return turn
 
