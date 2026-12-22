@@ -5,10 +5,10 @@ from typing import cast
 import anthropic
 import httpx2
 import pytest
-from anthropic import AsyncAnthropic
+from anthropic import AsyncAnthropic, omit
 
 from app.config import Settings
-from app.copilot import Copilot
+from app.copilot import TITLE_MAX_LENGTH, TITLE_SYSTEM_PROMPT, Copilot
 
 
 class FakeMessages:
@@ -33,12 +33,55 @@ def _copilot(*blocks: SimpleNamespace) -> tuple[Copilot, FakeMessages]:
 def test_sends_the_message_with_the_configured_model() -> None:
     copilot, messages = _copilot(SimpleNamespace(type="text", text="ok"))
 
-    asyncio.run(copilot.answer("What is the capital of France?"))
+    asyncio.run(copilot.answer([], "What is the capital of France?"))
 
     call = messages.calls[0]
     assert call["model"] == "claude-opus-5-5"
     assert call["max_tokens"] == 1000
     assert call["messages"] == [{"role": "user", "content": "What is the capital of France?"}]
+    assert "system" not in call or call["system"] is omit
+
+
+def test_sends_the_history_before_the_new_message() -> None:
+    copilot, messages = _copilot(SimpleNamespace(type="text", text="ok"))
+
+    asyncio.run(
+        copilot.answer([("user", "Capital of France?"), ("assistant", "Paris.")], "And Spain?")
+    )
+
+    assert messages.calls[0]["messages"] == [
+        {"role": "user", "content": "Capital of France?"},
+        {"role": "assistant", "content": "Paris."},
+        {"role": "user", "content": "And Spain?"},
+    ]
+
+
+def test_title_wraps_the_message_as_data() -> None:
+    copilot, messages = _copilot(SimpleNamespace(type="text", text="Card decline codes"))
+
+    assert asyncio.run(copilot.title("What does code 51 mean?")) == "Card decline codes"
+
+    call = messages.calls[0]
+    assert call["system"] == TITLE_SYSTEM_PROMPT
+    assert call["messages"] == [
+        {"role": "user", "content": "<message>\nWhat does code 51 mean?\n</message>"}
+    ]
+
+
+@pytest.mark.parametrize(
+    ("text", "title"),
+    [
+        ('"Card decline codes."', "Card decline codes"),
+        ("**Refund timing**\nSome explanation", "Refund timing"),
+        ("x" * 200, "x" * TITLE_MAX_LENGTH),
+        ("", ""),
+    ],
+    ids=["quotes and period", "first line only", "too long", "empty"],
+)
+def test_title_is_cleaned(text: str, title: str) -> None:
+    copilot, _ = _copilot(SimpleNamespace(type="text", text=text))
+
+    assert asyncio.run(copilot.title("hi")) == title
 
 
 def test_returns_only_the_text_blocks() -> None:
@@ -48,7 +91,7 @@ def test_returns_only_the_text_blocks() -> None:
         SimpleNamespace(type="text", text=" is the capital."),
     )
 
-    assert asyncio.run(copilot.answer("hi")) == "Paris is the capital."
+    assert asyncio.run(copilot.answer([], "hi")) == "Paris is the capital."
 
 
 class FakeModels:

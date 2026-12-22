@@ -5,20 +5,29 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.api import chat, health
+from app.api import conversations, health
 from app.config import Settings
+from app.conversations.repository import ConversationRepository
+from app.conversations.service import ConversationService
 from app.copilot import Copilot
+from app.db import create_engine, create_sessionmaker
 
 settings = Settings()
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """One Anthropic client for the process: it keeps a connection pool, closed on shutdown."""
+    """One Anthropic client and one database pool for the process, closed on shutdown."""
     copilot = Copilot.from_settings(settings)
+    engine = create_engine(settings)
     app.state.copilot = copilot
+    app.state.engine = engine
+    app.state.conversations = ConversationService(
+        ConversationRepository(create_sessionmaker(engine)), copilot
+    )
     yield
     await copilot.close()
+    await engine.dispose()
 
 
 app = FastAPI(
@@ -30,4 +39,5 @@ app = FastAPI(
     lifespan=lifespan,
 )
 app.include_router(health.router)
-app.include_router(chat.router)
+app.include_router(conversations.router)
+conversations.register_error_handlers(app)

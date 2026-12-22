@@ -1,42 +1,110 @@
+import uuid
 from collections.abc import Iterator
+from typing import cast
 
 import anthropic
 import httpx2
 import pytest
 from fastapi.testclient import TestClient
 
-from app.api.dependencies import get_copilot
+from app.api import health
+from app.api.dependencies import get_conversation_service, get_copilot, get_engine
+from app.conversations.models import Conversation, Message, MessageRole
+from app.conversations.repository import Page, Turn
+from app.conversations.service import ConversationNotFoundError
 from app.main import app
+from app.pagination import InvalidCursorError
+from tests.conftest import make_conversation, make_message
 
-# No `with`: the lifespan doesn't run, so no real Anthropic client is created.
+# No `with`: the lifespan doesn't run, so no real client or database pool is created.
 client = TestClient(app)
 
 _REQUEST = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
 
 
-class FakeCopilot:
-    """Stands in for app.copilot.Copilot: returns `answer`, or raises `error`."""
+def _turn(conversation: Conversation, text: str = "hello", answer: str = "Hi!") -> Turn:
+    return Turn(
+        conversation,
+        make_message(conversation, MessageRole.USER, text, seq=1),
+        make_message(conversation, MessageRole.ASSISTANT, answer, seq=2),
+    )
 
-    def __init__(self, answer: str = "", error: Exception | None = None) -> None:
-        self.answer_text = answer
-        self.error = error
-        self.messages: list[str] = []
+
+class FakeRepository:
+    """The read side of ConversationRepository, from in-memory rows."""
+
+    def __init__(self) -> None:
+        self.conversations: dict[uuid.UUID, Conversation] = {}
+        self.page_error: Exception | None = None
+        self.list_calls: list[tuple[int, str | None]] = []
+
+    async def list_conversations(self, limit: int, cursor: str | None) -> Page[Conversation]:
+        self.list_calls.append((limit, cursor))
+        if self.page_error:
+            raise self.page_error
+        return Page(list(self.conversations.values()), next_cursor="next")
+
+    async def get_conversation(self, conversation_id: uuid.UUID) -> Conversation | None:
+        return self.conversations.get(conversation_id)
+
+    async def list_messages(
+        self, conversation_id: uuid.UUID, limit: int, cursor: str | None
+    ) -> Page[Message]:
+        if self.page_error:
+            raise self.page_error
+        conversation = self.conversations[conversation_id]
+        return Page(
+            [
+                make_message(conversation, MessageRole.ASSISTANT, "Hi!", seq=2),
+                make_message(conversation, MessageRole.USER, "hello", seq=1),
+            ],
+            next_cursor=None,
+        )
+
+
+class FakeService:
+    """Stands in for ConversationService: returns `turn`, or raises `error`."""
+
+    def __init__(self) -> None:
+        self.repository = FakeRepository()
+        self.error: Exception | None = None
+        self.started: list[str] = []
+        self.replies: list[tuple[uuid.UUID, str]] = []
+
+    async def start(self, message: str) -> Turn:
+        self.started.append(message)
+        if self.error:
+            raise self.error
+        return _turn(make_conversation(title="Greeting"), text=message)
+
+    async def reply(self, conversation_id: uuid.UUID, message: str) -> Turn:
+        self.replies.append((conversation_id, message))
+        if self.error:
+            raise self.error
+        return _turn(self.repository.conversations[conversation_id], text=message)
+
+
+class FakeCopilot:
+    def __init__(self) -> None:
         self.reachable = True
 
     async def is_reachable(self) -> bool:
         return self.reachable
 
-    async def answer(self, message: str) -> str:
-        self.messages.append(message)
-        if self.error is not None:
-            raise self.error
-        return self.answer_text
+
+@pytest.fixture
+def service() -> Iterator[FakeService]:
+    fake = FakeService()
+    app.dependency_overrides[get_conversation_service] = lambda: fake
+    yield fake
+    app.dependency_overrides.clear()
 
 
 @pytest.fixture
-def copilot() -> Iterator[FakeCopilot]:
-    fake = FakeCopilot(answer="A webhook is retried until it is acknowledged.")
+def copilot(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeCopilot]:
+    fake = FakeCopilot()
     app.dependency_overrides[get_copilot] = lambda: fake
+    app.dependency_overrides[get_engine] = lambda: None
     yield fake
     app.dependency_overrides.clear()
 
@@ -45,8 +113,22 @@ def _status_error(cls: type[anthropic.APIStatusError], status: int) -> anthropic
     return cls("error", response=httpx2.Response(status, request=_REQUEST), body=None)
 
 
-def test_healthz_does_not_check_anthropic(copilot: FakeCopilot) -> None:
+# ---- Probes ---------------------------------------------------------------------------------
+
+
+def _postgres(up: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def ping(_: object) -> None:
+        if not up:
+            raise OSError("connection refused")
+
+    monkeypatch.setattr(health, "ping", ping)
+
+
+def test_healthz_does_not_check_dependencies(
+    copilot: FakeCopilot, monkeypatch: pytest.MonkeyPatch
+) -> None:
     copilot.reachable = False
+    _postgres(False, monkeypatch)
 
     response = client.get("/healthz")
 
@@ -54,29 +136,69 @@ def test_healthz_does_not_check_anthropic(copilot: FakeCopilot) -> None:
     assert response.json() == {"status": "ok"}
 
 
-def test_readyz_when_anthropic_is_up(copilot: FakeCopilot) -> None:
+@pytest.mark.parametrize(
+    ("postgres", "anthropic_up", "status", "body"),
+    [
+        (True, True, 200, {"status": "ok", "checks": {"postgres": "up", "anthropic": "up"}}),
+        (
+            False,
+            True,
+            503,
+            {"status": "unavailable", "checks": {"postgres": "down", "anthropic": "up"}},
+        ),
+        (
+            True,
+            False,
+            503,
+            {"status": "unavailable", "checks": {"postgres": "up", "anthropic": "down"}},
+        ),
+    ],
+    ids=["all up", "postgres down", "anthropic down"],
+)
+def test_readyz(
+    copilot: FakeCopilot,
+    monkeypatch: pytest.MonkeyPatch,
+    postgres: bool,
+    anthropic_up: bool,
+    status: int,
+    body: dict[str, object],
+) -> None:
+    _postgres(postgres, monkeypatch)
+    copilot.reachable = anthropic_up
+
     response = client.get("/readyz")
 
-    assert response.status_code == 200
-    assert response.json() == {"status": "ok", "checks": {"anthropic": "up"}}
+    assert response.status_code == status
+    assert response.json() == body
 
 
-def test_readyz_when_anthropic_is_down(copilot: FakeCopilot) -> None:
-    copilot.reachable = False
-
-    response = client.get("/readyz")
-
-    assert response.status_code == 503
-    assert response.json() == {"status": "unavailable", "checks": {"anthropic": "down"}}
+# ---- Conversations ----------------------------------------------------------------------------
 
 
-def test_chat_returns_the_model_answer(copilot: FakeCopilot) -> None:
-    response = client.post("/api/v1/chat", json={"message": "  Why did this payment fail?  "})
+def test_start_returns_the_conversation_and_both_messages(service: FakeService) -> None:
+    response = client.post("/api/v1/conversations", json={"message": "  hello  "})
 
-    assert response.status_code == 200
-    assert response.json() == {"answer": "A webhook is retried until it is acknowledged."}
+    assert response.status_code == 201
+    body = response.json()
+    assert body["conversation"]["title"] == "Greeting"
+    # camelCase in JSON
+    assert set(body["conversation"]) == {"id", "title", "createdAt", "lastMessageAt"}
+    assert [(m["role"], m["content"]) for m in body["messages"]] == [
+        ("user", "hello"),
+        ("assistant", "Hi!"),
+    ]
     # The message is sent trimmed, as validated.
-    assert copilot.messages == ["Why did this payment fail?"]
+    assert service.started == ["hello"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [{}, {"message": ""}, {"message": "   "}, {"message": "x" * 4001}],
+    ids=["missing", "empty", "blank", "too long"],
+)
+def test_start_rejects_an_invalid_message(service: FakeService, body: dict[str, str]) -> None:
+    assert client.post("/api/v1/conversations", json=body).status_code == 422
+    assert service.started == []
 
 
 @pytest.mark.parametrize(
@@ -90,20 +212,127 @@ def test_chat_returns_the_model_answer(copilot: FakeCopilot) -> None:
     ],
     ids=["timeout", "rate limited", "bad key", "connection", "no credentials"],
 )
-def test_chat_maps_model_errors(copilot: FakeCopilot, error: Exception, status: int) -> None:
-    copilot.error = error
+def test_model_errors_are_mapped(service: FakeService, error: Exception, status: int) -> None:
+    service.error = error
 
-    response = client.post("/api/v1/chat", json={"message": "hello"})
+    response = client.post("/api/v1/conversations", json={"message": "hello"})
 
     assert response.status_code == status
     assert set(response.json()) == {"message"}
 
 
-@pytest.mark.parametrize(
-    "body",
-    [{}, {"message": ""}, {"message": "   "}, {"message": "x" * 4001}],
-    ids=["missing", "empty", "blank", "too long"],
-)
-def test_chat_rejects_an_invalid_message(copilot: FakeCopilot, body: dict[str, str]) -> None:
-    assert client.post("/api/v1/chat", json=body).status_code == 422
-    assert copilot.messages == []
+def test_list_conversations(service: FakeService) -> None:
+    conversation = make_conversation()
+    service.repository.conversations[conversation.id] = conversation
+
+    response = client.get("/api/v1/conversations", params={"limit": 5, "cursor": "abc"})
+
+    assert response.status_code == 200
+    assert response.json()["nextCursor"] == "next"
+    assert [item["id"] for item in response.json()["items"]] == [str(conversation.id)]
+    assert service.repository.list_calls == [(5, "abc")]
+
+
+def test_list_conversations_uses_a_default_page_size(service: FakeService) -> None:
+    client.get("/api/v1/conversations")
+
+    assert service.repository.list_calls == [(20, None)]
+
+
+@pytest.mark.parametrize("limit", [0, 101])
+def test_list_conversations_rejects_a_bad_limit(service: FakeService, limit: int) -> None:
+    assert client.get("/api/v1/conversations", params={"limit": limit}).status_code == 422
+
+
+def test_an_invalid_cursor_is_a_400(service: FakeService) -> None:
+    service.repository.page_error = InvalidCursorError("x")
+
+    response = client.get("/api/v1/conversations", params={"cursor": "x"})
+
+    assert response.status_code == 400
+    assert response.json() == {"message": "Invalid cursor."}
+
+
+def test_get_conversation(service: FakeService) -> None:
+    conversation = make_conversation(title="Refunds")
+    service.repository.conversations[conversation.id] = conversation
+
+    response = client.get(f"/api/v1/conversations/{conversation.id}")
+
+    assert response.status_code == 200
+    assert response.json()["title"] == "Refunds"
+
+
+def test_an_unknown_conversation_is_a_404(service: FakeService) -> None:
+    unknown = uuid.uuid4()
+
+    assert client.get(f"/api/v1/conversations/{unknown}").status_code == 404
+    assert client.get(f"/api/v1/conversations/{unknown}/messages").status_code == 404
+
+
+def test_a_malformed_id_is_a_422(service: FakeService) -> None:
+    assert client.get("/api/v1/conversations/not-a-uuid").status_code == 422
+
+
+def test_list_messages_newest_first(service: FakeService) -> None:
+    conversation = make_conversation()
+    service.repository.conversations[conversation.id] = conversation
+
+    response = client.get(f"/api/v1/conversations/{conversation.id}/messages")
+
+    assert response.status_code == 200
+    assert [m["content"] for m in response.json()["items"]] == ["Hi!", "hello"]
+    assert response.json()["nextCursor"] is None
+
+
+def test_send_message_continues_the_conversation(service: FakeService) -> None:
+    conversation = make_conversation()
+    service.repository.conversations[conversation.id] = conversation
+
+    response = client.post(
+        f"/api/v1/conversations/{conversation.id}/messages", json={"message": "and then?"}
+    )
+
+    assert response.status_code == 201
+    assert [m["content"] for m in response.json()["messages"]] == ["and then?", "Hi!"]
+    assert service.replies == [(conversation.id, "and then?")]
+
+
+def test_send_message_to_an_unknown_conversation_is_a_404(service: FakeService) -> None:
+    service.error = ConversationNotFoundError("x")
+
+    response = client.post(f"/api/v1/conversations/{uuid.uuid4()}/messages", json={"message": "hi"})
+
+    assert response.status_code == 404
+    assert response.json() == {"message": "Conversation not found."}
+
+
+def test_the_old_chat_endpoint_is_gone() -> None:
+    assert client.post("/api/v1/chat", json={"message": "hi"}).status_code == 404
+
+
+def test_a_failed_first_answer_is_a_504_through_the_real_service() -> None:
+    """The real ConversationService behind the API: its TaskGroup must not turn the model's
+    error into a 500."""
+    from app.conversations.repository import ConversationRepository
+    from app.conversations.service import ConversationService
+    from app.copilot import Copilot
+
+    class TimingOutCopilot:
+        async def answer(self, history: object, message: str) -> str:
+            raise anthropic.APITimeoutError(request=_REQUEST)
+
+        async def title(self, message: str) -> str:
+            return "never used"
+
+    real = ConversationService(
+        cast(ConversationRepository, FakeRepository()), cast(Copilot, TimingOutCopilot())
+    )
+    app.dependency_overrides[get_conversation_service] = lambda: real
+    try:
+        response = client.post("/api/v1/conversations", json={"message": "hello"})
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 504
+    assert response.json() == {"message": "The model did not answer in time."}
