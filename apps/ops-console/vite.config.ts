@@ -83,8 +83,8 @@ export default defineConfig({
       '/api/webhook-events': toService(webhookApi),
       '/api/ledger': toService(ledgerWorker),
       '/api/dead-letters': toService(ledgerWorker),
-      // Not rewritten: the AI Copilot's own path starts with /api.
-      '^/api/v1/chat$': { target: aiCopilot },
+      // Not rewritten: the AI Copilot's own paths start with /api. The conversations API only.
+      '/api/v1/conversations': { target: aiCopilot },
       // A key that starts with ^ is a regular expression: these exact paths only.
       '^/api/health/webhook-api$': toReadyz(webhookApi),
       '^/api/health/ledger-worker$': toReadyz(ledgerWorker),

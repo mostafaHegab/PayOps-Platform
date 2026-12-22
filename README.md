@@ -16,7 +16,7 @@ It is a learning project, built in phases over a 32-week roadmap. All data is sy
 | Webhook API (NestJS)         | `services/webhook-api/`   | Signed ingestion, deduplicated storage, RabbitMQ publishing; ops endpoints (list, create, replay) |
 | Ledger worker (NestJS)       | `services/ledger-worker/` | Double-entry postings, retry queue, DLQ; ops endpoints (transactions, balances, dead letters)     |
 | Ops console (React)          | `apps/ops-console/`       | Landing page (`/`), webhook events (with replay), ledger, chat and health pages; others planned   |
-| AI Copilot (Python, FastAPI) | `services/ai-copilot/`    | Health probes and a chat endpoint answered by Claude; the rest planned (Phases 3 and 5)           |
+| AI Copilot (Python, FastAPI) | `services/ai-copilot/`    | Health probes and saved conversations answered by Claude; the rest planned (Phases 3 and 5)       |
 | Wallet service (NestJS)      | `services/wallet/`        | Planned (Phase 4)                                                                                 |
 
 ## Tech stack
@@ -40,6 +40,7 @@ cp services/ai-copilot/.env.example services/ai-copilot/.env       # then set AN
 pnpm compose:infra         # infrastructure only (see Compose below)
 pnpm migration:run webhook-api   # create/update webhook-api's tables
 pnpm migration:run ledger-worker # and the ledger's
+pnpm migration:run ai-copilot    # and the AI Copilot's conversations (Alembic, needs uv)
 pnpm dev                         # or one service: pnpm dev webhook-api
 ```
 
@@ -113,7 +114,15 @@ The sidebar's **Ledger Accounts** group has three pages:
 `/dashboard/ledger-accounts` itself redirects to Merchants.
 
 **AI Copilot** (`/dashboard/copilot`) is a chat with the AI Copilot service, which sends each message to
-a Claude model and shows its answer.
+a Claude model and shows its answer. Conversations are saved.
+
+- The list on the left shows the conversations, the most recently active first; scrolling to its
+  end loads the next 20, with a loader while they come. Opening one (`/dashboard/copilot/:id`)
+  shows its newest 30 messages; scrolling up loads older ones, keeping your place.
+- **New chat** opens an empty chat. The conversation is created only when you send its first
+  message, so there are no empty ones; the model then titles it from that message, and it
+  appears at the top of the list. Sending in an old conversation continues it (the model sees its
+  last 20 turns) and moves it to the top.
 
 - Answers are rendered as Markdown (with GitHub's tables, strikethrough and task lists); your own
   messages are shown as typed. Raw HTML in an answer is dropped, images show only their alt text,
@@ -122,8 +131,9 @@ a Claude model and shows its answer.
 
 - Enter sends and Shift+Enter starts a new line, one message at a time, up to 4000 characters.
 - If sending fails, the message goes back into the box.
-- Each message is sent on its own, without the earlier ones. The chat isn't stored: leaving or
-  reloading the page, or **New chat**, clears it.
+- An answer that arrives after you opened another conversation isn't lost: it is saved, and
+  its conversation moves to the top of the list.
+- There is no login yet, so everyone sees every conversation.
 - Planned: streaming, citations, approval cards and feedback.
 
 **Services Health** (`/dashboard/services-health`) has a card for the webhook API, the ledger worker
@@ -138,7 +148,7 @@ and the AI Copilot, from each service's `/readyz`:
   Service stops sending requests to them.
 
 `pnpm dev ops-console` forwards `/api/webhook-events`, `/api/ledger`, `/api/dead-letters`,
-`/api/v1/chat` and `/api/health/<service>` to the services on ports 3000, 3001 and 8000 (`vite.config.ts`; override with
+`/api/v1/conversations` and `/api/health/<service>` to the services on ports 3000, 3001 and 8000 (`vite.config.ts`; override with
 `WEBHOOK_API_URL`, `LEDGER_WORKER_URL` and `AI_COPILOT_URL`), so the console calls its own origin, as it does behind nginx.
 
 Swagger UI is at `/docs` on each service when `APP_ENV` is `local`, `development` or `staging`.
@@ -274,7 +284,7 @@ nginx (`apps/ops-console/nginx/`) gives the browser a single origin:
 | ---------------------------------------- | ------------------------------------------------------------------------- |
 | `/api/webhook-events/**`                 | `WEBHOOK_API_URL` (default `http://webhook-api:3000`), without `/api`     |
 | `/api/ledger/**`, `/api/dead-letters/**` | `LEDGER_WORKER_URL` (default `http://ledger-worker:3001`), without `/api` |
-| `/api/v1/chat`                           | `AI_COPILOT_URL` (default `http://ai-copilot:8000`), path unchanged       |
+| `/api/v1/conversations...`               | `AI_COPILOT_URL` (default `http://ai-copilot:8000`), path unchanged       |
 | `/api/health/<service>`                  | `/readyz` of `webhook-api`, `ledger-worker` or `ai-copilot`               |
 | any other `/api/**`                      | 404: `/metrics`, `/healthz` and `/webhooks` are never exposed             |
 | `/healthz`, `/readyz`                    | nginx's own probes                                                        |
@@ -333,9 +343,9 @@ pnpm compose --profile postgres up -d        # one infrastructure service (plain
 | Redis         | `payops-redis`         | `localhost:6379`                                                            | `redis-cli ping` returns `PONG`                |
 | RabbitMQ      | `payops-rabbitmq`      | `localhost:5672`; management UI `http://localhost:15672`                    | `rabbitmq-diagnostics check_port_connectivity` |
 
-- The ops console starts after webhook-api and ledger-worker are healthy. It and the AI Copilot
-  need no `.env`. The console also needs the AI Copilot container started (nginx looks its name up),
-  but not healthy. The AI Copilot starts without the infrastructure.
+- The ops console starts after webhook-api and ledger-worker are healthy, and needs no `.env`.
+  It also needs the AI Copilot container started (nginx looks its name up), but not healthy. The
+  AI Copilot starts once PostgreSQL is healthy; its `.env` is optional (for the API key).
 - Services read their `.env` (required) and Compose then pins `NODE_ENV=production` and
   `PORT`. Change ports in `compose.yaml`, not in `.env`.
 - **Database per service.** On first start, `infra/postgres/initdb/01-service-databases.sh`
@@ -345,6 +355,20 @@ pnpm compose --profile postgres up -d        # one infrastructure service (plain
   | ------------- | --------------- | --------------------- |
   | Webhook API   | `webhook_api`   | `webhook-api-local`   |
   | Ledger worker | `ledger_worker` | `ledger-worker-local` |
+  | AI Copilot    | `ai_copilot`    | `ai-copilot-local`    |
+
+  The script runs only on an empty data volume. If yours predates a service's database, create
+  just that one with the same SQL (keeps your data; `pnpm compose:reset` would delete it), e.g.
+  for the AI Copilot:
+
+  ```bash
+  docker exec -i payops-postgres psql -v ON_ERROR_STOP=1 -U payops -d payops \
+    -v name=ai_copilot -v password=ai-copilot-local <<'SQL'
+  CREATE ROLE :"name" LOGIN PASSWORD :'password';
+  CREATE DATABASE :"name" OWNER :"name";
+  REVOKE ALL ON DATABASE :"name" FROM PUBLIC;
+  SQL
+  ```
 
   A role can connect only to its own database. The admin user (`payops`) is for you and
   tooling, not for the services.
@@ -457,13 +481,14 @@ Needs Docker, minikube, kubectl and Helm 4 (`winget install Helm.Helm`).
 #    Each NestJS service has two images from the same commit and tag: the app and its migrations.
 docker build --target runtime -f services/webhook-api/Dockerfile -t payops/webhook-api:local .
 docker build --target migrate -f services/webhook-api/Dockerfile -t payops/webhook-api-migrate:local .
+docker build --target migrate -f services/ai-copilot/Dockerfile -t payops/ai-copilot-migrate:local .
 docker build --target runtime -f services/ledger-worker/Dockerfile -t payops/ledger-worker:local .
 docker build --target migrate -f services/ledger-worker/Dockerfile -t payops/ledger-worker-migrate:local .
 docker build --target runtime -f services/ai-copilot/Dockerfile -t payops/ai-copilot:local .
 docker build --target runtime -f apps/ops-console/Dockerfile -t payops/ops-console:local .
 minikube image load --overwrite=true payops/webhook-api:local payops/webhook-api-migrate:local `
   payops/ledger-worker:local payops/ledger-worker-migrate:local `
-  payops/ai-copilot:local payops/ops-console:local
+  payops/ai-copilot:local payops/ai-copilot-migrate:local payops/ops-console:local
 
 # 2. Namespace and the Secret (kept out of git and out of the charts; synthetic values)
 kubectl --context minikube create namespace payops
@@ -471,6 +496,7 @@ kubectl --context minikube -n payops create secret generic payops-secrets `
   --from-literal=postgres-admin-password=payops-local `
   --from-literal=webhook-api-db-password=webhook-api-local `
   --from-literal=ledger-worker-db-password=ledger-worker-local `
+  --from-literal=ai-copilot-db-password=ai-copilot-local `
   --from-literal=rabbitmq-user=payops `
   --from-literal=rabbitmq-password=payops-local `
   --from-literal=webhook-signing-secret=change-me-local-only `
@@ -540,7 +566,7 @@ config.POSTGRES_HOST=...`; everything after `--` goes to `helm upgrade`. Planned
   `--rollback-on-failure` returns to the previous release. The Service spreads requests over
   the ready webhook-api pods; the ledger-workers share the queue as competing consumers.
 - **ai-copilot** is deployed and autoscaled like them, but has no
-  Ingress: from outside, only its chat and `/readyz` are reachable, through the ops console, which is
+  Ingress: from outside, only its conversations API and `/readyz` are reachable, through the ops console, which is
   on only locally. It has no authentication yet. For direct access, use
   `kubectl --context minikube -n payops port-forward svc/ai-copilot 8000:8000`. It sets
   `sharedConfig: false`, so it doesn't get the NestJS services' shared settings. Its readiness
@@ -590,7 +616,7 @@ config.POSTGRES_HOST=...`; everything after `--` goes to `helm upgrade`. Planned
 - **Ingress** is the only way in from outside, over HTTPS, on two hosts: the providers' host,
   path prefix `/webhooks` to webhook-api; and the ops host, everything to the ops console,
   which serves the app and forwards `/api/webhook-events`, `/api/ledger`,
-  `/api/dead-letters` and `/api/v1/chat`. `/api` isn't routed in the Ingress itself: GKE's load balancer can't
+  `/api/dead-letters` and `/api/v1/conversations`. `/api` isn't routed in the Ingress itself: GKE's load balancer can't
   strip the prefix, and paths like `/ledger` would clash with the console's own routes.
   The services' `/healthz` and `/metrics` aren't reachable on either host; `/readyz` only on the ops
   host, as `/api/health/<service>` for the Services Health page. A separate ops host so it can get its own protection without
@@ -880,7 +906,9 @@ pnpm migration:generate webhook-api <Name>   # diff entities vs database -> migr
 ```
 
 `scripts/migrate.mjs` runs the app's own `migration:*` script, so
-`pnpm -F @payops/webhook-api migration:run` still works too.
+`pnpm -F @payops/webhook-api migration:run` still works too. For a Python app (a folder with an
+`alembic.ini`: `ai-copilot`) it runs Alembic with uv in that folder instead: run = `upgrade head`,
+revert = `downgrade -1`, show = `history`, generate = `revision --autogenerate -m <Name>`.
 
 Each entity lives in the module that owns it (`src/modules/<name>/entities/*.entity.ts`, with
 an `index.ts`). The module registers it with `TypeOrmModule.forFeature`, and the app's
@@ -909,59 +937,87 @@ Every NestJS service also exposes `/healthz`, `/readyz` and `/metrics` (Promethe
 
 ## AI Copilot
 
-A Python service (FastAPI) whose chat endpoint calls the Anthropic API. It needs Python 3.12+ and
-[uv](https://docs.astral.sh/uv/), and Anthropic credentials: `ANTHROPIC_API_KEY` in its `.env`, or an
-`ant auth login` profile. Run it from its own folder; the pre-push hook, CI
-and the `pnpm` commands for a project (`dev`, `test`, `lint`, ...) don't cover it yet. Compose and
-the Helm chart do (see Docker and Kubernetes above).
+A Python service (FastAPI): conversations with a Claude model (Anthropic API), saved in its own
+PostgreSQL database (SQLAlchemy, Alembic migrations). It needs Python 3.12+ and
+[uv](https://docs.astral.sh/uv/), the database (`pnpm compose:infra`, then
+`pnpm migration:run ai-copilot`), and Anthropic credentials: `ANTHROPIC_API_KEY` in its `.env`, or
+an `ant auth login` profile. Run it from its own folder; the pre-push hook, CI and the `pnpm`
+commands for a project (`dev`, `test`, `lint`, ...) don't cover it yet. Compose and the Helm chart
+do (see Docker and Kubernetes above).
 
 ```bash
 cd services/ai-copilot
 uv sync                                  # create .venv and install the locked dependencies
 cp .env.example .env                     # set ANTHROPIC_API_KEY (or run `ant auth login`)
 uv run fastapi dev                       # http://localhost:8000, reloads on changes
-uv run pytest
+uv run pytest                            # unit tests (no database, no API calls)
+uv run pytest -m integration             # the repository against the real database (from .env)
 uv run ruff check . && uv run mypy .
 ```
 
-| Endpoint            | Response                                                                                                        |
-| ------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `GET /healthz`      | `200 {"status":"ok"}` while the process is up                                                                   |
-| `GET /readyz`       | `200 {"status":"ok","checks":{"anthropic":"up"}}`; `503` with `"status":"unavailable"` and `"anthropic":"down"` |
-| `POST /api/v1/chat` | `200 {"answer":"..."}`: the model's answer to the message                                                       |
+| Endpoint                                   | Response                                                                                                       |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| `GET /healthz`                             | `200 {"status":"ok"}` while the process is up                                                                  |
+| `GET /readyz`                              | `200 {"status":"ok","checks":{"postgres":"up","anthropic":"up"}}`; `503` `"unavailable"` if either is `"down"` |
+| `GET /api/v1/conversations`                | `200 {"items":[conversation],"nextCursor":...}`, the most recently active first                                |
+| `POST /api/v1/conversations`               | `201 {"conversation":...,"messages":[user, answer]}`: starts a conversation with its first message             |
+| `GET /api/v1/conversations/{id}`           | `200` the conversation (`id`, `title`, `createdAt`, `lastMessageAt`); `404` if unknown                         |
+| `GET /api/v1/conversations/{id}/messages`  | `200 {"items":[message],"nextCursor":...}`, newest first; `404` if unknown                                     |
+| `POST /api/v1/conversations/{id}/messages` | `201` as for starting one: continues it; `404` if unknown                                                      |
 
-`/healthz` never checks Anthropic: an outage must take pods out of the Service, not restart them.
-`/readyz` looks up the configured model (`GET /v1/models/{id}`: no tokens, so free) with a 1.5 s
-limit; it fails on a missing or invalid key, an unknown model, or no connection. Each probe makes
-one such request. The log shows only changes (down, back up). Compose's healthcheck uses `/healthz`,
-so the stack starts without a key.
-
-The chat body is `{"message":"..."}`, 1 to 4000 characters after trimming; anything else gets a 422.
-The message is sent to the model as it is, on its own: no system prompt, no history, and **no
-masking of card numbers, IBANs or emails**, so use synthetic data only. Failures come back as
-`{"message":"..."}`: `504` when the model doesn't answer within the timeout, `502` for any other
-error (API error, rate limit, missing or invalid credentials). Details are logged, not returned.
+- **Lists** take `limit` (1 to 100; 20 conversations, 30 messages by default) and `cursor` (a
+  previous page's `nextCursor`, null on the last page; an unknown one is a `400`). Keyset
+  pagination: conversations by `(last_message_at, id)`, messages by their insert order (`seq`), so
+  a deep page costs the same as the first. Continuing a conversation moves it to the top, so one
+  can appear on two pages while you page; the console merges them by id.
+- **Sending** takes `{"message":"..."}`, 1 to 4000 characters after trimming (else `422`). The model
+  gets the conversation's last 40 messages (20 turns) as history, then the message. A new
+  conversation gets its title from a second model call made at the same time as the answer (the
+  first message's start if that call fails). The model is called first; the turn (and, for a new
+  conversation, the conversation itself) is then saved in one transaction, so a failed call saves
+  nothing and no conversation is ever empty. Messages are sent **unmasked** (no masking of card
+  numbers, IBANs or emails): synthetic data only.
+- **Errors** are `{"message":"..."}`: `504` when the model doesn't answer within the timeout, `502`
+  for any other model error (API error, rate limit, missing or invalid credentials). Details are
+  logged, not returned.
+- **Probes.** `/healthz` never checks dependencies: an outage must take pods out of the Service,
+  not restart them. `/readyz` runs `SELECT 1` and looks up the configured model (`GET
+/v1/models/{id}`: no tokens, so free), in parallel, each within 1.5 s. Each probe makes one such
+  request. The log shows only changes (down, back up). Compose's healthcheck uses `/healthz`, so
+  the stack starts without a key.
 
 Settings are environment variables; locally they can also come from `services/ai-copilot/.env`
 (git-ignored, never in the image), read whatever the working directory. Environment variables win
-over the file, and a missing file is skipped. Compose reads the same file (optional there). The key:
-`ANTHROPIC_API_KEY`, or, when it is empty, an `ant auth login` profile on your machine; in
-Kubernetes it comes from the `anthropic-api-key` key of `payops-secrets`. An existing cluster's Secret needs the key added before the next deploy, or the
-ai-copilot pods won't start:
-`kubectl -n payops patch secret payops-secrets -p "{\"stringData\":{\"anthropic-api-key\":\"$env:ANTHROPIC_API_KEY\"}}"`.
+over the file, and a missing file is skipped. Compose reads the same file (optional there) and
+points the database settings at its container. The key: `ANTHROPIC_API_KEY`, or, when it is empty,
+an `ant auth login` profile on your machine; in Kubernetes the key and the database password come
+from `payops-secrets` (`anthropic-api-key`, `ai-copilot-db-password`). An existing cluster's Secret
+needs both added before the next deploy, or the migration Job and the ai-copilot pods won't start:
+`kubectl -n payops patch secret payops-secrets -p "{\"stringData\":{\"anthropic-api-key\":\"$env:ANTHROPIC_API_KEY\",\"ai-copilot-db-password\":\"ai-copilot-local\"}}"`.
+Its in-cluster Postgres also needs the `ai_copilot` database: the init script runs only on an empty
+volume, so run the SQL above in the postgres pod
+(`kubectl -n payops exec -i postgres-0 -- psql -U payops -d payops -v name=ai_copilot -v password=ai-copilot-local`, then the three statements).
 
-| Variable                    | Default           | Meaning                                                                |
-| --------------------------- | ----------------- | ---------------------------------------------------------------------- |
-| `ANTHROPIC_API_KEY`         | (empty)           | Your Anthropic API key; never logged                                   |
-| `ANTHROPIC_MODEL`           | `claude-opus-5-5` | Model ID                                                               |
-| `ANTHROPIC_MAX_TOKENS`      | `1000`            | Output cap per answer                                                  |
-| `ANTHROPIC_TIMEOUT_SECONDS` | `15`              | No retries; under the console nginx (18 s) and ingress (20 s) timeouts |
+| Variable                             | Default           | Meaning                                                                |
+| ------------------------------------ | ----------------- | ---------------------------------------------------------------------- |
+| `ANTHROPIC_API_KEY`                  | (empty)           | Your Anthropic API key; never logged                                   |
+| `ANTHROPIC_MODEL`                    | `claude-opus-5-5` | Model ID                                                               |
+| `ANTHROPIC_MAX_TOKENS`               | `1000`            | Output cap per answer (and per title)                                  |
+| `ANTHROPIC_TIMEOUT_SECONDS`          | `15`              | No retries; under the console nginx (18 s) and ingress (20 s) timeouts |
+| `POSTGRES_HOST`                      | `127.0.0.1`       | Not `localhost`: on Windows that tries IPv6 first (~2 s to fall back)  |
+| `POSTGRES_PORT`                      | `5432`            | `54321` for `pnpm compose:infra` (in `.env.example`)                   |
+| `POSTGRES_USER` / `POSTGRES_DB`      | `ai_copilot`      | The service's role and database                                        |
+| `POSTGRES_PASSWORD`                  | (required)        | The role's password                                                    |
+| `POSTGRES_POOL_SIZE`                 | `5`               | Connections per pod (a hard cap)                                       |
+| `POSTGRES_CONNECT_TIMEOUT_SECONDS`   | `5`               | Connecting, and waiting for a free pooled connection                   |
+| `POSTGRES_STATEMENT_TIMEOUT_SECONDS` | `5`               | Per statement, enforced by the client and the server                   |
 
 `APP_ENV` takes the same values as in the other services (default `local`). Swagger UI (`/docs`) and
 `/openapi.json` are off in `pre-production` and `production`.
 
-Planned: `/metrics`, JSON logs with `correlation_id`, authentication, PII masking, a system prompt,
-conversation history, and the Copilot's retrieval and tools.
+Planned: `/metrics`, JSON logs with `correlation_id`, authentication (then conversations per user
+and tenant), PII masking, a system prompt, deleting and renaming conversations, and the Copilot's
+retrieval and tools.
 
 ## Domain rules
 
@@ -978,7 +1034,7 @@ conversation history, and the Copilot's retrieval and tools.
 services/webhook-api/   Webhook ingestion API
 services/ledger-worker/ Queue consumer, ledger postings
 apps/ops-console/       Ops console and Copilot UI (static landing page; React app at /dashboard)
-services/ai-copilot/    AI Copilot (chat via the Anthropic API); MCP server planned
+services/ai-copilot/    AI Copilot (conversations with Claude, PostgreSQL); MCP server planned
 services/wallet/        Wallets and transfers                (planned)
 evals/                  Golden datasets and eval runner      (planned)
 infra/postgres/initdb/  PostgreSQL init scripts (database per service)

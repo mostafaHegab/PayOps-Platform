@@ -40,6 +40,7 @@ export default function App() {
           <Route path="ledger-accounts/dead-letter/:id" element={<DeadLetterPage />} />
           <Route path="ledger-accounts/transactions/:id" element={<LedgerTransactionPage />} />
           <Route path="copilot" element={<CopilotPage />} />
+          <Route path="copilot/:conversationId" element={<CopilotPage />} />
           <Route path="services-health" element={<ServicesHealthPage />} />
           <Route path="*" element={<h1>Page not found</h1>} />
         </Route>

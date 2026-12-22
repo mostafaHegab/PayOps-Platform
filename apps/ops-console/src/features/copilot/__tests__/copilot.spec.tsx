@@ -1,113 +1,320 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { AxiosError, AxiosHeaders } from 'axios';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { beforeEach, expect, it, vi } from 'vitest';
+import { intersect } from '../../../test/setup';
 import * as api from '../api';
+import type { Conversation, Message, Turn } from '../api';
 import { CopilotPage } from '../CopilotPage';
 
-// Replaces only the request; the message limit stays the real one.
+// Replaces only the requests; the limits and types stay the real ones.
 vi.mock('../api', async (importOriginal) => ({
   ...(await importOriginal<typeof api>()),
+  listConversations: vi.fn(),
+  getConversation: vi.fn(),
+  listMessages: vi.fn(),
+  startConversation: vi.fn(),
   sendMessage: vi.fn(),
 }));
+const listConversations = vi.mocked(api.listConversations);
+const getConversation = vi.mocked(api.getConversation);
+const listMessages = vi.mocked(api.listMessages);
+const startConversation = vi.mocked(api.startConversation);
 const sendMessage = vi.mocked(api.sendMessage);
+
+const conversation = (id: string, title: string): Conversation => ({
+  id,
+  title,
+  createdAt: '2026-12-20T10:00:00Z',
+  lastMessageAt: '2026-12-20T10:00:00Z',
+});
+const message = (id: string, role: Message['role'], content: string): Message => ({
+  id,
+  role,
+  content,
+  createdAt: '2026-12-20T10:00:00Z',
+});
+const turn = (of: Conversation, question: string, answer: string): Turn => ({
+  conversation: { ...of, lastMessageAt: '2026-12-21T09:00:00Z' },
+  messages: [message(`${of.id}-q`, 'user', question), message(`${of.id}-a`, 'assistant', answer)],
+});
+
+const OLD = conversation('c-old', 'Refund timing');
+const OTHER = conversation('c-other', 'Card declines');
+
+/** Shows the current path, so tests can check navigation. */
+function Location() {
+  return <output aria-label="path">{useLocation().pathname}</output>;
+}
+
+function renderAt(path: string) {
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/copilot" element={<CopilotPage />} />
+        <Route path="/copilot/:conversationId" element={<CopilotPage />} />
+      </Routes>
+      <Location />
+    </MemoryRouter>,
+  );
+}
 
 const input = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' });
 const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name });
-const chat = () => screen.getByRole('log').textContent;
+const chat = () => screen.getByRole('log', { name: 'Chat' });
+const sidebar = () => screen.getByRole('navigation', { name: 'Conversations' });
+const titles = () =>
+  within(sidebar())
+    .queryAllByRole('link')
+    .map((link) => link.querySelector('span')?.textContent);
+const path = () => screen.getByRole('status', { name: 'path' }).textContent;
 
 beforeEach(() => {
   vi.resetAllMocks();
-  sendMessage.mockResolvedValue('An answer');
-  render(<CopilotPage />);
+  listConversations.mockResolvedValue({ items: [OLD, OTHER], nextCursor: null });
+  getConversation.mockImplementation(async (id) => (id === OLD.id ? OLD : OTHER));
+  listMessages.mockResolvedValue({
+    items: [message('m2', 'assistant', 'Refunds take 5 days.'), message('m1', 'user', 'How long?')],
+    nextCursor: null,
+  });
 });
 
-it('sends the message on Enter, then shows it with the answer', async () => {
-  await userEvent.type(input(), '  Why did it fail?  {Enter}');
-  await screen.findByText('An answer');
-  expect(sendMessage).toHaveBeenCalledExactlyOnceWith('Why did it fail?');
-  expect(chat()).toBe('YouWhy did it fail?CopilotAn answer');
-  expect(input().value).toBe('');
+// ---- The list ---------------------------------------------------------------------------------
+
+it('lists the conversations, newest first, with a loader while they load', async () => {
+  let resolve: (page: api.Page<Conversation>) => void = () => {};
+  listConversations.mockReturnValueOnce(new Promise((r) => (resolve = r)));
+  renderAt('/copilot');
+
+  expect(within(sidebar()).getByRole('status', { name: 'Loading' })).toBeTruthy();
+  resolve({ items: [OLD, OTHER], nextCursor: null });
+  await within(sidebar()).findByText('Refund timing');
+  expect(titles()).toEqual(['Refund timing', 'Card declines']);
+  expect(within(sidebar()).queryByRole('status', { name: 'Loading' })).toBeNull();
 });
 
-it('starts a new line on Shift+Enter', async () => {
-  await userEvent.type(input(), 'one{Shift>}{Enter}{/Shift}two');
-  expect(input().value).toBe('one\ntwo');
+it('loads the next page when the end of the list scrolls into view', async () => {
+  listConversations.mockResolvedValueOnce({ items: [OLD], nextCursor: 'page-2' });
+  let resolve: (page: api.Page<Conversation>) => void = () => {};
+  listConversations.mockReturnValueOnce(new Promise((r) => (resolve = r)));
+  renderAt('/copilot');
+  await within(sidebar()).findByText('Refund timing');
+
+  act(() => intersect(sidebar()));
+
+  expect(listConversations).toHaveBeenLastCalledWith('page-2');
+  expect(within(sidebar()).getByRole('status', { name: 'Loading' })).toBeTruthy();
+  // A conversation already shown (it moved up on the server) isn't listed twice.
+  resolve({ items: [OLD, OTHER], nextCursor: null });
+  await within(sidebar()).findByText('Card declines');
+  expect(titles()).toEqual(['Refund timing', 'Card declines']);
+});
+
+it('stops loading at the last page', async () => {
+  renderAt('/copilot');
+  await within(sidebar()).findByText('Refund timing');
+
+  act(() => intersect(sidebar()));
+
+  expect(listConversations).toHaveBeenCalledTimes(1);
+});
+
+it('says when there are no conversations', async () => {
+  listConversations.mockResolvedValue({ items: [], nextCursor: null });
+  renderAt('/copilot');
+
+  expect(await within(sidebar()).findByText('No conversations yet.')).toBeTruthy();
+});
+
+// ---- A new conversation ---------------------------------------------------------------------
+
+it('creates a conversation with the first message, then opens it', async () => {
+  const created = conversation('c-new', 'Settlement times');
+  startConversation.mockResolvedValue(turn(created, 'When do we settle?', 'Daily at 2 AM.'));
+  renderAt('/copilot');
+  await within(sidebar()).findByText('Refund timing');
+
+  await userEvent.type(input(), '  When do we settle?  {Enter}');
+
+  await within(chat()).findByText('Daily at 2 AM.');
+  expect(startConversation).toHaveBeenCalledExactlyOnceWith('When do we settle?');
+  expect(path()).toBe('/copilot/c-new');
+  // The title from the service, in the header and at the top of the list.
+  expect(screen.getByRole('heading', { name: 'Settlement times' })).toBeTruthy();
+  expect(titles()[0]).toBe('Settlement times');
+  // What was just saved isn't fetched again.
+  expect(listMessages).not.toHaveBeenCalled();
+});
+
+it('saves nothing until the first message is sent', async () => {
+  renderAt(`/copilot/${OLD.id}`);
+  await within(chat()).findByText('How long?');
+
+  await userEvent.click(button('New chat'));
+
+  expect(path()).toBe('/copilot');
+  expect(chat().textContent).not.toContain('How long?');
+  expect(startConversation).not.toHaveBeenCalled();
   expect(sendMessage).not.toHaveBeenCalled();
-});
-
-it('does not send a blank message', async () => {
-  await userEvent.type(input(), '   {Enter}');
-  expect(button('Send').disabled).toBe(true);
-  expect(sendMessage).not.toHaveBeenCalled();
-});
-
-it('sends one message at a time', async () => {
-  let answer: (text: string) => void = () => {};
-  sendMessage.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
-  await userEvent.type(input(), 'first{Enter}');
-  await userEvent.type(input(), 'second{Enter}');
-  expect(sendMessage).toHaveBeenCalledTimes(1);
+  // Already on an empty new chat: nothing to start over.
   expect(button('New chat').disabled).toBe(true);
-
-  answer('An answer');
-  await screen.findByText('An answer');
-  expect(input().value).toBe('second');
-  await userEvent.click(button('Send'));
-  expect(sendMessage).toHaveBeenLastCalledWith('second');
 });
 
 it('shows an error and puts the message back when sending fails', async () => {
-  sendMessage.mockRejectedValueOnce(new Error('down'));
+  startConversation.mockRejectedValueOnce(new Error('down'));
+  renderAt('/copilot');
+
   await userEvent.type(input(), 'hello{Enter}');
+
   await screen.findByText('Something went wrong.');
   expect(input().value).toBe('hello');
-  expect(chat()).not.toContain('hello');
-
-  await userEvent.click(button('Send'));
-  await screen.findByText('An answer');
+  expect(chat().textContent).not.toContain('hello');
+  expect(path()).toBe('/copilot');
 });
 
+it('does not send a blank message, and sends one message at a time', async () => {
+  let answer: (value: Turn) => void = () => {};
+  startConversation.mockReturnValueOnce(new Promise((r) => (answer = r)));
+  renderAt('/copilot');
+
+  await userEvent.type(input(), '   {Enter}');
+  expect(button('Send').disabled).toBe(true);
+  await userEvent.type(input(), 'first{Enter}');
+  await userEvent.type(input(), 'second{Enter}');
+
+  expect(startConversation).toHaveBeenCalledTimes(1);
+  answer(turn(conversation('c-new', 'First'), 'first', 'ok'));
+  await within(chat()).findByText('ok');
+  expect(input().value).toBe('second');
+});
+
+// ---- An existing conversation -----------------------------------------------------------------
+
+it('opens a conversation from the list, oldest message first', async () => {
+  renderAt('/copilot');
+  await userEvent.click(await within(sidebar()).findByText('Refund timing'));
+
+  await within(chat()).findByText('Refunds take 5 days.');
+  expect(path()).toBe(`/copilot/${OLD.id}`);
+  expect(listMessages).toHaveBeenCalledWith(OLD.id, null);
+  expect(chat().textContent).toBe('YouHow long?CopilotRefunds take 5 days.');
+  expect(screen.getByRole('heading', { name: 'Refund timing' })).toBeTruthy();
+});
+
+it('continues a conversation and moves it to the top of the list', async () => {
+  sendMessage.mockResolvedValue(turn(OTHER, 'Code 51?', 'Insufficient funds.'));
+  renderAt(`/copilot/${OTHER.id}`);
+  await within(chat()).findByText('How long?');
+
+  await userEvent.type(input(), 'Code 51?{Enter}');
+
+  await within(chat()).findByText('Insufficient funds.');
+  expect(sendMessage).toHaveBeenCalledExactlyOnceWith(OTHER.id, 'Code 51?');
+  expect(chat().textContent).toContain('How long?');
+  expect(titles()).toEqual(['Card declines', 'Refund timing']);
+});
+
+it('loads older messages when the top of the chat scrolls into view', async () => {
+  listMessages.mockResolvedValueOnce({
+    items: [message('m4', 'assistant', 'newest answer'), message('m3', 'user', 'newest question')],
+    nextCursor: 'older',
+  });
+  let resolve: (page: api.Page<Message>) => void = () => {};
+  listMessages.mockReturnValueOnce(new Promise((r) => (resolve = r)));
+  renderAt(`/copilot/${OLD.id}`);
+  await within(chat()).findByText('newest answer');
+
+  act(() => intersect(chat()));
+
+  expect(listMessages).toHaveBeenLastCalledWith(OLD.id, 'older');
+  expect(within(chat()).getByRole('status', { name: 'Loading' })).toBeTruthy();
+  resolve({
+    items: [message('m2', 'assistant', 'old answer'), message('m1', 'user', 'old question')],
+    nextCursor: null,
+  });
+  await within(chat()).findByText('old answer');
+  expect(chat().textContent).toBe(
+    'Youold questionCopilotold answerYounewest questionCopilotnewest answer',
+  );
+});
+
+it('says when a conversation does not exist', async () => {
+  const notFound = new AxiosError('Not Found', '404', undefined, undefined, {
+    status: 404,
+    statusText: 'Not Found',
+    data: { message: 'Conversation not found.' },
+    headers: {},
+    config: { headers: new AxiosHeaders() },
+  });
+  getConversation.mockRejectedValue(notFound);
+  renderAt('/copilot/c-missing');
+
+  expect(await screen.findByText("This conversation doesn't exist.")).toBeTruthy();
+  expect(input().disabled).toBe(true);
+});
+
+it('shows an answer in the list but not in another chat the user opened meanwhile', async () => {
+  let answer: (value: Turn) => void = () => {};
+  sendMessage.mockReturnValueOnce(new Promise((r) => (answer = r)));
+  renderAt(`/copilot/${OLD.id}`);
+  await within(chat()).findByText('How long?');
+  await userEvent.type(input(), 'still there?{Enter}');
+
+  await userEvent.click(within(sidebar()).getByText('Card declines'));
+  answer(turn(OLD, 'still there?', 'yes, in the other chat'));
+
+  await waitFor(() => expect(titles()[0]).toBe('Refund timing'));
+  expect(path()).toBe(`/copilot/${OTHER.id}`);
+  expect(chat().textContent).not.toContain('yes, in the other chat');
+});
+
+// ---- Rendering answers ---------------------------------------------------------------------
+
+async function answerWith(content: string) {
+  startConversation.mockResolvedValueOnce({
+    conversation: conversation('c-new', 'New'),
+    messages: [message('q', 'user', 'hello'), message('a', 'assistant', content)],
+  });
+  await userEvent.type(input(), 'hello{Enter}');
+}
+
 it('renders Markdown in an answer', async () => {
-  sendMessage.mockResolvedValueOnce(
+  renderAt('/copilot');
+  await answerWith(
     '## Steps\n\n1. **Check** the `status`\n2. Retry\n\n| Code | Meaning |\n| --- | --- |\n| 51 | Declined |',
   );
-  await userEvent.type(input(), 'hello{Enter}');
   expect(await screen.findByRole('heading', { name: 'Steps' })).toBeTruthy();
-  expect(screen.getAllByRole('listitem')).toHaveLength(2);
+  expect(within(chat()).getAllByRole('listitem')).toHaveLength(2);
   expect(screen.getByText('Check').tagName).toBe('STRONG');
   expect(screen.getByText('status').tagName).toBe('CODE');
   expect(screen.getByRole('cell', { name: 'Declined' })).toBeTruthy();
 });
 
 it('shows the user message as typed, not as Markdown', async () => {
+  startConversation.mockResolvedValueOnce(turn(conversation('c-new', 'New'), '**bold**', 'ok'));
+  renderAt('/copilot');
   await userEvent.type(input(), '**bold**{Enter}');
-  await screen.findByText('An answer');
-  expect(screen.getByText('**bold**')).toBeTruthy();
+  await within(chat()).findByText('ok');
+  expect(within(chat()).getByText('**bold**')).toBeTruthy();
 });
 
 it('never renders raw HTML or images from an answer', async () => {
-  sendMessage.mockResolvedValueOnce(
+  renderAt('/copilot');
+  await answerWith(
     'before <img src="x" onerror="alert(1)"> <script>alert(1)</script> after\n\n![a chart](https://example.com/c.png)',
   );
-  await userEvent.type(input(), 'hello{Enter}');
   await screen.findByText(/before/);
   expect(document.querySelector('img, script')).toBeNull();
   expect(screen.getByText('a chart')).toBeTruthy();
 });
 
 it('opens links in a new tab and drops javascript: URLs', async () => {
-  sendMessage.mockResolvedValueOnce('[docs](https://example.com) and [bad](javascript:alert(1))');
-  await userEvent.type(input(), 'hello{Enter}');
+  renderAt('/copilot');
+  await answerWith('[docs](https://example.com) and [bad](javascript:alert(1))');
   const docs = await screen.findByRole<HTMLAnchorElement>('link', { name: 'docs' });
   expect(docs.href).toBe('https://example.com/');
   expect(docs.target).toBe('_blank');
   expect(docs.rel).toBe('noopener noreferrer');
   expect(screen.getByText('bad').getAttribute('href') ?? '').not.toContain('javascript');
-});
-
-it('clears the messages on New chat', async () => {
-  await userEvent.type(input(), 'hello{Enter}');
-  await screen.findByText('An answer');
-  await userEvent.click(button('New chat'));
-  expect(chat()).not.toContain('hello');
 });

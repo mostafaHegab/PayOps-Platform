@@ -2,66 +2,96 @@ import {
   lazy,
   Suspense,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type FormEvent,
   type KeyboardEvent,
 } from 'react';
+import { useNavigate, useParams } from 'react-router';
 import { Button } from '../../components/ui/Button';
+import { InfiniteScrollTrigger } from '../../components/ui/InfiniteScrollTrigger';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { Spinner } from '../../components/ui/Spinner';
 import { Toast } from '../../components/ui/Toast';
 import { getErrorMessage } from '../../lib/api';
-import { MAX_MESSAGE_LENGTH, sendMessage } from './api';
+import { MAX_MESSAGE_LENGTH, sendMessage, startConversation } from './api';
+import { ConversationList } from './ConversationList';
+import { useConversation } from './useConversation';
+import { useConversationList } from './useConversationList';
 import styles from './CopilotPage.module.css';
 
 // Its own chunk (react-markdown + remark-gfm, ~50 kB gzipped), downloaded with the first answer,
 // so the other dashboard pages don't load it. Until then the answer shows as plain text.
 const Markdown = lazy(() => import('./Markdown').then((module) => ({ default: module.Markdown })));
 
-interface ChatMessage {
-  from: 'user' | 'copilot';
-  text: string;
-}
-
 /**
- * The chat with the AI Copilot, at /dashboard/copilot. The messages live only in this page:
- * leaving or reloading it starts a new chat.
+ * Conversations with the AI Copilot, at /dashboard/copilot (a new chat) and
+ * /dashboard/copilot/:conversationId. A new conversation is saved only with its first message,
+ * so there is never an empty one.
  */
 export function CopilotPage() {
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const { conversationId } = useParams();
+  const navigate = useNavigate();
+  const list = useConversationList();
+  const chat = useConversation(conversationId);
   const [draft, setDraft] = useState('');
-  const [sending, setSending] = useState(false);
+  // The message being answered, shown until the saved turn comes back.
+  const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
-
-  // Keep the newest message in view.
+  // The route's conversation now, read when an answer arrives (the user may have moved on).
+  const currentId = useRef(conversationId);
   useEffect(() => {
-    const list = listRef.current;
-    if (list) {
-      list.scrollTop = list.scrollHeight;
+    currentId.current = conversationId;
+  });
+
+  // Scroll: to the end when messages are added at the end; where it was when older ones are
+  // added above (distance from the bottom is kept, so the view doesn't jump). Layout effect:
+  // before the browser paints, so neither shows a jump.
+  const fromBottom = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const element = listRef.current;
+    if (!element) return;
+    if (fromBottom.current !== null) {
+      element.scrollTop = element.scrollHeight - fromBottom.current;
+      fromBottom.current = null;
+    } else {
+      element.scrollTop = element.scrollHeight;
     }
-  }, [messages, sending]);
+  }, [chat.messages, pending]);
+
+  function loadOlder() {
+    const element = listRef.current;
+    if (element) fromBottom.current = element.scrollHeight - element.scrollTop;
+    chat.loadOlder();
+  }
 
   async function send() {
     const text = draft.trim();
-    if (!text || sending) {
+    if (!text || pending !== null) {
       return;
     }
+    const target = conversationId;
     setError(null);
     setDraft('');
-    setSending(true);
-    setMessages([...messages, { from: 'user', text }]);
+    setPending(text);
     try {
-      const answer = await sendMessage(text);
-      setMessages([...messages, { from: 'user', text }, { from: 'copilot', text: answer }]);
+      const turn = target ? await sendMessage(target, text) : await startConversation(text);
+      list.moveToTop(turn.conversation);
+      // Still on the chat it was sent from? Then show it (otherwise it is in the list).
+      if (currentId.current === target) {
+        chat.addTurn(turn);
+        if (!target) {
+          navigate(`/copilot/${turn.conversation.id}`);
+        }
+      }
     } catch (err) {
       // Back into the box, to send again without retyping; unless the next one was started.
-      setMessages(messages);
       setDraft((current) => current || text);
       setError(getErrorMessage(err));
     } finally {
-      setSending(false);
+      setPending(null);
     }
   }
 
@@ -78,56 +108,91 @@ export function CopilotPage() {
     }
   }
 
+  const sending = pending !== null;
+  const isNew = conversationId === undefined;
+
   return (
     <>
       <PageHeader
-        title="AI Copilot"
-        description="Ask anything. Each message is answered on its own, by a Claude model."
+        title={chat.conversation?.title ?? 'AI Copilot'}
+        description="Ask anything. Conversations are saved; pick one on the left to continue it."
       >
-        <Button disabled={sending || messages.length === 0} onClick={() => setMessages([])}>
+        <Button
+          disabled={sending || (isNew && chat.messages.length === 0)}
+          onClick={() => navigate('/copilot')}
+        >
           New chat
         </Button>
       </PageHeader>
 
-      <section className={styles.chat}>
-        {/* role="log": screen readers announce new messages. tabIndex: scrolls by keyboard. */}
-        <div ref={listRef} className={styles.messages} role="log" aria-label="Chat" tabIndex={0}>
-          {messages.length === 0 && (
-            <p className={styles.empty}>Each message is answered on its own, without the others.</p>
-          )}
-          {/* Messages are only added at the end, so the index is a stable key. Answers are
-              Markdown (never raw HTML, see Markdown); the user's own text is shown as typed. */}
-          {messages.map((message, index) => (
-            <div key={index} className={`${styles.message} ${styles[message.from]}`}>
-              <span className={styles.sender}>{message.from === 'user' ? 'You' : 'Copilot'}</span>
-              {message.from === 'copilot' ? (
-                <Suspense fallback={message.text}>
-                  <Markdown text={message.text} />
-                </Suspense>
-              ) : (
-                message.text
-              )}
-            </div>
-          ))}
-          {sending && <Spinner />}
-        </div>
+      <div className={styles.layout}>
+        <ConversationList list={list} />
 
-        <form className={styles.composer} onSubmit={handleSubmit}>
-          <textarea
-            className={styles.input}
-            aria-label="Message"
-            placeholder="Enter sends, Shift+Enter starts a new line"
-            rows={2}
-            maxLength={MAX_MESSAGE_LENGTH}
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-            onKeyDown={handleKeyDown}
-          />
-          <Button type="submit" variant="primary" disabled={sending || !draft.trim()}>
-            Send
-          </Button>
-        </form>
-      </section>
+        <section className={styles.chat}>
+          {/* role="log": screen readers announce new messages. tabIndex: scrolls by keyboard. */}
+          <div ref={listRef} className={styles.messages} role="log" aria-label="Chat" tabIndex={0}>
+            {!isNew && !chat.loading && (
+              <InfiniteScrollTrigger
+                root={listRef}
+                disabled={chat.loadingOlder || !chat.hasOlder}
+                onVisible={loadOlder}
+              />
+            )}
+            {(chat.loading || chat.loadingOlder) && <Spinner />}
+            {chat.notFound && <p className={styles.empty}>This conversation doesn't exist.</p>}
+            {chat.error && <p className={styles.empty}>Couldn't load the messages: {chat.error}</p>}
+            {isNew && chat.messages.length === 0 && !sending && (
+              <p className={styles.empty}>
+                Start a conversation: it is saved, and titled, with your first message.
+              </p>
+            )}
+            {/* Answers are Markdown (never raw HTML, see Markdown); the user's own text is shown
+                as typed. */}
+            {chat.messages.map((message) => (
+              <div key={message.id} className={`${styles.message} ${styles[message.role]}`}>
+                <span className={styles.sender}>{message.role === 'user' ? 'You' : 'Copilot'}</span>
+                {message.role === 'assistant' ? (
+                  <Suspense fallback={message.content}>
+                    <Markdown text={message.content} />
+                  </Suspense>
+                ) : (
+                  message.content
+                )}
+              </div>
+            ))}
+            {pending !== null && (
+              <>
+                <div className={`${styles.message} ${styles.user}`}>
+                  <span className={styles.sender}>You</span>
+                  {pending}
+                </div>
+                <Spinner />
+              </>
+            )}
+          </div>
+
+          <form className={styles.composer} onSubmit={handleSubmit}>
+            <textarea
+              className={styles.input}
+              aria-label="Message"
+              placeholder="Enter sends, Shift+Enter starts a new line"
+              rows={2}
+              maxLength={MAX_MESSAGE_LENGTH}
+              value={draft}
+              disabled={chat.notFound}
+              onChange={(event) => setDraft(event.target.value)}
+              onKeyDown={handleKeyDown}
+            />
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={sending || !draft.trim() || chat.notFound}
+            >
+              Send
+            </Button>
+          </form>
+        </section>
+      </div>
 
       {error && <Toast kind="error" message={error} onClose={() => setError(null)} />}
     </>

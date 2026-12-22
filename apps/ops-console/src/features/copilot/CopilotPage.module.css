@@ -1,3 +1,16 @@
+/* The conversation list on the left, the chat on the right; one column on narrow screens. */
+.layout {
+  display: grid;
+  grid-template-columns: minmax(200px, 260px) minmax(0, 1fr);
+  gap: 16px;
+}
+
+@media (max-width: 800px) {
+  .layout {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* Fills the rest of the screen, so the box to type in stays in view and the messages scroll. */
 .chat {
   display: flex;
@@ -40,7 +53,7 @@
   background: var(--color-accent-soft);
 }
 
-.copilot {
+.assistant {
   align-self: flex-start;
   background: var(--color-surface-muted);
 }
