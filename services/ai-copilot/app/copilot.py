@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator, Sequence
 import anthropic
 from anthropic import AsyncAnthropic, omit
 from anthropic.types import MessageParam
+from pydantic import BaseModel, ValidationError
 
 from app.config import Settings
 
@@ -23,6 +24,10 @@ TITLE_SYSTEM_PROMPT = (
     "Reply with only a short title for the conversation: at most 6 words, in the message's "
     "language, no quotes and no final punctuation."
 )
+
+
+class ModelOutputError(Exception):
+    """The model answered, but not with a valid instance of the requested type (or refused)."""
 
 
 class StreamTimeoutError(Exception):
@@ -138,6 +143,47 @@ class Copilot:
                 # Thinking deltas carry no text (display is omitted); only text is the answer.
                 if event.type == "content_block_delta" and event.delta.type == "text_delta":
                     yield event.delta.text
+
+    async def structured[T: BaseModel](
+        self, system: str, content: str, output: type[T], timeout_seconds: float
+    ) -> T:
+        """Ask for an answer that is an instance of `output`, validated before it's returned.
+
+        Two layers. The model's output is constrained to the type's JSON schema (structured
+        outputs: the SDK sends it as output_config.format), so it is JSON of that shape. Then
+        the SDK validates it with Pydantic, which also checks what a schema for the API can't
+        express (e.g. a string's maximum length: the SDK moves it into the description).
+
+        :param system: The instructions.
+        :param content: The user turn: the data to work on.
+        :param output: The Pydantic model the answer must be.
+        :param timeout_seconds: This call's own limit, instead of the client's.
+        :returns: The validated answer.
+        :raises ModelOutputError: Refused, cut off at max_tokens, or invalid.
+        :raises anthropic.AnthropicError: The call failed.
+        """
+        try:
+            response = await self._client.messages.parse(
+                model=self._settings.anthropic_model,
+                max_tokens=self._settings.anthropic_max_tokens,
+                system=system,
+                messages=[{"role": "user", "content": content}],
+                output_format=output,
+                # Merged with the schema by the SDK.
+                output_config={"effort": "low"},
+                timeout=timeout_seconds,
+            )
+        except ValidationError as error:
+            # Valid JSON for the schema, but not for the model (e.g. a summary that is too long).
+            raise ModelOutputError("the answer failed validation") from error
+        # Checked before the result: a refusal or a cut-off answer has no complete JSON.
+        if response.stop_reason == "refusal":
+            raise ModelOutputError("the model declined")
+        if response.stop_reason == "max_tokens":
+            raise ModelOutputError("the answer was cut off at max_tokens")
+        if response.parsed_output is None:
+            raise ModelOutputError("no structured answer in the response")
+        return response.parsed_output
 
     async def title(self, message: str) -> str:
         """Ask the model for a short title for a conversation that starts with this message.

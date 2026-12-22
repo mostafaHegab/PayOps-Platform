@@ -150,6 +150,8 @@ services:
       POSTGRES_USER: ai_copilot
       POSTGRES_PASSWORD: ${AI_COPILOT_DB_PASSWORD:-ai-copilot-local}
       POSTGRES_DB: ai_copilot
+      # Dead letters to classify. Not in depends_on: without ledger-worker only that fails (502).
+      LEDGER_WORKER_URL: http://ledger-worker:3001
     depends_on:
       postgres:
         condition: service_healthy

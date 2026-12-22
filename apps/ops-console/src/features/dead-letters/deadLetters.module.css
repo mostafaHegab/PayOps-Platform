@@ -24,3 +24,10 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+
+/* A short explanation inside a card, e.g. what the AI Copilot sees. */
+.note {
+  margin: 0 0 12px;
+  color: var(--color-text);
+  font-size: 14px;
+}

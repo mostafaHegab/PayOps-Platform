@@ -127,6 +127,8 @@ services:
     config:
       POSTGRES_USER: ai_copilot
       POSTGRES_DB: ai_copilot
+      # The dead letters it classifies: ledger-worker's Service, in the same namespace.
+      LEDGER_WORKER_URL: http://ledger-worker:3001
     secretEnv:
       ANTHROPIC_API_KEY: anthropic-api-key
       POSTGRES_PASSWORD: ai-copilot-db-password

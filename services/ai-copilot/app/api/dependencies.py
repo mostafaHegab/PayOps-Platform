@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.conversations.service import ConversationService
 from app.copilot import Copilot
+from app.dead_letters.classifier import DeadLetterClassifier
 
 
 def get_copilot(request: Request) -> Copilot:
@@ -23,3 +24,9 @@ def get_conversation_service(request: Request) -> ConversationService:
     """The conversation service created at startup. Overridden in tests."""
     service: ConversationService = request.app.state.conversations
     return service
+
+
+def get_dead_letter_classifier(request: Request) -> DeadLetterClassifier:
+    """The dead-letter classifier created at startup. Overridden in tests."""
+    classifier: DeadLetterClassifier = request.app.state.dead_letter_classifier
+    return classifier

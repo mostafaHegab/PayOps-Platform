@@ -52,6 +52,14 @@ class Settings(BaseSettings):
     anthropic_stream_idle_timeout_seconds: float = Field(default=15.0, gt=0)
     anthropic_stream_total_timeout_seconds: float = Field(default=60.0, gt=0)
 
+    # ledger-worker's HTTP API, for the dead letters the Copilot classifies (GET
+    # /dead-letters/{id}). In Compose and Kubernetes: http://ledger-worker:3001.
+    ledger_worker_url: str = "http://127.0.0.1:3001"
+    # Every outbound call has a timeout. A classification makes two calls in a row, this read
+    # and then the model, and the sum must stay under the console nginx's 18 s: 3 + 12 = 15 s.
+    ledger_worker_timeout_seconds: float = Field(default=3.0, gt=0)
+    anthropic_classify_timeout_seconds: float = Field(default=12.0, gt=0)
+
     # PostgreSQL: the service's own database and role (infra/postgres/initdb), same variable
     # names as the NestJS services. The password has no default: it must come from .env or
     # the environment (Kubernetes: the payops-secrets Secret).

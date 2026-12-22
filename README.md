@@ -109,7 +109,12 @@ The sidebar's **Ledger Accounts** group has three pages:
   still waiting isn't missed. Cards count the matching messages: total, pending and requeued. A row
   opens the message's page (`/dead-letter/:id`) with its last error, body and headers, and a
   **Requeue** button that sends a pending message back to its queue, after a confirmation.
-  **Delete** removes a message for good, also after a confirmation.
+  **Delete** removes a message for good, also after a confirmation. Its **AI Copilot** card has a
+  **Classify** button: the Copilot suggests the likely cause (invalid payload, data conflict,
+  database unavailable, timeout, bug in the worker, unknown), the next step (requeue, fix then
+  requeue, delete, investigate), its confidence and a one- or two-sentence reason. Only when
+  clicked (a paid model call each time; nothing is saved), and only a suggestion: requeuing or
+  deleting stays with the page's buttons.
 
 `/dashboard/ledger-accounts` itself redirects to Merchants.
 
@@ -158,7 +163,7 @@ and the AI Copilot, from each service's `/readyz`:
   Service stops sending requests to them.
 
 `pnpm dev ops-console` forwards `/api/webhook-events`, `/api/ledger`, `/api/dead-letters`,
-`/api/v1/conversations` and `/api/health/<service>` to the services on ports 3000, 3001 and 8000 (`vite.config.ts`; override with
+`/api/v1/conversations`, `/api/v1/dead-letters` and `/api/health/<service>` to the services on ports 3000, 3001 and 8000 (`vite.config.ts`; override with
 `WEBHOOK_API_URL`, `LEDGER_WORKER_URL` and `AI_COPILOT_URL`), so the console calls its own origin, as it does behind nginx.
 
 Swagger UI is at `/docs` on each service when `APP_ENV` is `local`, `development` or `staging`.
@@ -290,16 +295,16 @@ docker build -f apps/ops-console/Dockerfile -t payops/ops-console .
 
 nginx (`apps/ops-console/nginx/`) gives the browser a single origin:
 
-| Path                                     | Goes to                                                                   |
-| ---------------------------------------- | ------------------------------------------------------------------------- |
-| `/api/webhook-events/**`                 | `WEBHOOK_API_URL` (default `http://webhook-api:3000`), without `/api`     |
-| `/api/ledger/**`, `/api/dead-letters/**` | `LEDGER_WORKER_URL` (default `http://ledger-worker:3001`), without `/api` |
-| `/api/v1/conversations...`               | `AI_COPILOT_URL` (default `http://ai-copilot:8000`), path unchanged       |
-| `/api/health/<service>`                  | `/readyz` of `webhook-api`, `ledger-worker` or `ai-copilot`               |
-| any other `/api/**`                      | 404: `/metrics`, `/healthz` and `/webhooks` are never exposed             |
-| `/healthz`, `/readyz`                    | nginx's own probes                                                        |
-| `/dashboard`, `/dashboard/**`            | the React app, `dashboard/index.html` (client-side routes)                |
-| everything else                          | the landing page at `/`, or a built file; otherwise 404                   |
+| Path                                                  | Goes to                                                                   |
+| ----------------------------------------------------- | ------------------------------------------------------------------------- |
+| `/api/webhook-events/**`                              | `WEBHOOK_API_URL` (default `http://webhook-api:3000`), without `/api`     |
+| `/api/ledger/**`, `/api/dead-letters/**`              | `LEDGER_WORKER_URL` (default `http://ledger-worker:3001`), without `/api` |
+| `/api/v1/conversations...`, `/api/v1/dead-letters...` | `AI_COPILOT_URL` (default `http://ai-copilot:8000`), path unchanged       |
+| `/api/health/<service>`                               | `/readyz` of `webhook-api`, `ledger-worker` or `ai-copilot`               |
+| any other `/api/**`                                   | 404: `/metrics`, `/healthz` and `/webhooks` are never exposed             |
+| `/healthz`, `/readyz`                                 | nginx's own probes                                                        |
+| `/dashboard`, `/dashboard/**`                         | the React app, `dashboard/index.html` (client-side routes)                |
+| everything else                                       | the landing page at `/`, or a built file; otherwise 404                   |
 
 - The defaults are the Compose service names and the Kubernetes Service names, so neither
   sets them. nginx resolves them once at startup and exits if they don't resolve.
@@ -576,7 +581,7 @@ config.POSTGRES_HOST=...`; everything after `--` goes to `helm upgrade`. Planned
   `--rollback-on-failure` returns to the previous release. The Service spreads requests over
   the ready webhook-api pods; the ledger-workers share the queue as competing consumers.
 - **ai-copilot** is deployed and autoscaled like them, but has no
-  Ingress: from outside, only its conversations API and `/readyz` are reachable, through the ops console, which is
+  Ingress: from outside, only its conversations and dead-letter classification APIs and `/readyz` are reachable, through the ops console, which is
   on only locally. It has no authentication yet. For direct access, use
   `kubectl --context minikube -n payops port-forward svc/ai-copilot 8000:8000`. It sets
   `sharedConfig: false`, so it doesn't get the NestJS services' shared settings. Its readiness
@@ -626,7 +631,7 @@ config.POSTGRES_HOST=...`; everything after `--` goes to `helm upgrade`. Planned
 - **Ingress** is the only way in from outside, over HTTPS, on two hosts: the providers' host,
   path prefix `/webhooks` to webhook-api; and the ops host, everything to the ops console,
   which serves the app and forwards `/api/webhook-events`, `/api/ledger`,
-  `/api/dead-letters` and `/api/v1/conversations`. `/api` isn't routed in the Ingress itself: GKE's load balancer can't
+  `/api/dead-letters`, `/api/v1/conversations` and `/api/v1/dead-letters`. `/api` isn't routed in the Ingress itself: GKE's load balancer can't
   strip the prefix, and paths like `/ledger` would clash with the console's own routes.
   The services' `/healthz` and `/metrics` aren't reachable on either host; `/readyz` only on the ops
   host, as `/api/health/<service>` for the Services Health page. A separate ops host so it can get its own protection without
@@ -948,7 +953,8 @@ Every NestJS service also exposes `/healthz`, `/readyz` and `/metrics` (Promethe
 ## AI Copilot
 
 A Python service (FastAPI): conversations with a Claude model (Anthropic API), saved in its own
-PostgreSQL database (SQLAlchemy, Alembic migrations). It needs Python 3.12+ and
+PostgreSQL database (SQLAlchemy, Alembic migrations), and the classification of dead letters,
+which it reads from ledger-worker's API. It needs Python 3.12+ and
 [uv](https://docs.astral.sh/uv/), the database (`pnpm compose:infra`, then
 `pnpm migration:run ai-copilot`), and Anthropic credentials: `ANTHROPIC_API_KEY` in its `.env`, or
 an `ant auth login` profile. Run it from its own folder; the pre-push hook, CI and the `pnpm`
@@ -965,17 +971,18 @@ uv run pytest -m integration             # the repository against the real datab
 uv run ruff check . && uv run mypy .
 ```
 
-| Endpoint                                   | Response                                                                                                                    |
-| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
-| `GET /healthz`                             | `200 {"status":"ok"}` while the process is up                                                                               |
-| `GET /readyz`                              | `200 {"status":"ok","checks":{"postgres":"up","anthropic":"up"}}`; `503` `"unavailable"` if either is `"down"`              |
-| `GET /api/v1/conversations`                | `200 {"items":[conversation],"nextCursor":...}`, the most recently active first                                             |
-| `POST /api/v1/conversations`               | `201 {"conversation":...,"messages":[user, answer]}`: starts a conversation with its first message                          |
-| `GET /api/v1/conversations/{id}`           | `200` the conversation (`id`, `title`, `createdAt`, `lastMessageAt`); `404` if unknown                                      |
-| `GET /api/v1/conversations/{id}/messages`  | `200 {"items":[message],"nextCursor":...}`, newest first; `404` if unknown                                                  |
-| `POST /api/v1/conversations/{id}/messages` | `201` as for starting one: continues it; `404` if unknown                                                                   |
-| `PATCH /api/v1/conversations/{id}`         | `200` the conversation: renames it with `{"title":"..."}` (1 to 80 characters after trimming, else `422`); `404` if unknown |
-| `DELETE /api/v1/conversations/{id}`        | `204`: deletes the conversation and its messages (`ON DELETE CASCADE`), for good; `404` if unknown                          |
+| Endpoint                                        | Response                                                                                                                             |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /healthz`                                  | `200 {"status":"ok"}` while the process is up                                                                                        |
+| `GET /readyz`                                   | `200 {"status":"ok","checks":{"postgres":"up","anthropic":"up"}}`; `503` `"unavailable"` if either is `"down"`                       |
+| `GET /api/v1/conversations`                     | `200 {"items":[conversation],"nextCursor":...}`, the most recently active first                                                      |
+| `POST /api/v1/conversations`                    | `201 {"conversation":...,"messages":[user, answer]}`: starts a conversation with its first message                                   |
+| `GET /api/v1/conversations/{id}`                | `200` the conversation (`id`, `title`, `createdAt`, `lastMessageAt`); `404` if unknown                                               |
+| `GET /api/v1/conversations/{id}/messages`       | `200 {"items":[message],"nextCursor":...}`, newest first; `404` if unknown                                                           |
+| `POST /api/v1/conversations/{id}/messages`      | `201` as for starting one: continues it; `404` if unknown                                                                            |
+| `PATCH /api/v1/conversations/{id}`              | `200` the conversation: renames it with `{"title":"..."}` (1 to 80 characters after trimming, else `422`); `404` if unknown          |
+| `DELETE /api/v1/conversations/{id}`             | `204`: deletes the conversation and its messages (`ON DELETE CASCADE`), for good; `404` if unknown                                   |
+| `POST /api/v1/dead-letters/{id}/classification` | `200 {"category","action","confidence","summary"}`: why a dead letter failed (below); `404` if ledger-worker has no such dead letter |
 
 - **Lists** take `limit` (1 to 100; 20 conversations, 30 messages by default) and `cursor` (a
   previous page's `nextCursor`, null on the last page; a malformed one is a `400`). Keyset
@@ -1012,6 +1019,26 @@ uv run ruff check . && uv run mypy .
 - **Errors** are `{"message":"..."}`: `504` when the model doesn't answer within the timeout, `502`
   for any other model error (API error, rate limit, missing or invalid credentials). Details are
   logged, not returned.
+- **Classifying a dead letter.** The service reads it from ledger-worker (`GET
+/dead-letters/{id}`, `LEDGER_WORKER_URL`) and asks the model with structured outputs: the answer
+  is constrained to the response's JSON schema, then validated with Pydantic, which also checks
+  what the schema can't carry (the summary's 300 characters). The lists are closed:
+  - `category`: `invalid_payload`, `data_conflict`, `database_unavailable`, `timeout`,
+    `code_bug`, `unknown`;
+  - `action`: `requeue`, `fix_then_requeue`, `discard`, `investigate`;
+  - `confidence`: `low`, `medium`, `high`; `summary`: plain text, at most 300 characters.
+
+  An answer outside them (or a refusal, or one cut off at `max_tokens`) is a `502`, never
+  returned. **What the model sees** is an allowlist, so nothing needs masking: the reason, the
+  attempts, the queue, and from the body only `provider`, `operation`, `status`, `amountMinor` and
+  `currency`, each only if it matches a strict pattern (lowercase letters, a currency code, an
+  integer; no digits in the tokens, so no card number, IBAN or email can pass), plus the names of
+  missing or invalid fields. The error message (`lastError`), the headers and the raw body are
+  never sent, so causes the reason alone can't tell apart come back with low confidence. Errors:
+  `502`/`504` when ledger-worker fails or doesn't answer within 3 s, or as for sending when the
+  model does; the model gets 12 s (3 + 12 stays under nginx's 18 s). Nothing is saved: each call
+  asks the model again. Not covered by evals yet (`evals/` is planned).
+
 - **Probes.** `/healthz` never checks dependencies: an outage must take pods out of the Service,
   not restart them. `/readyz` runs `SELECT 1` and looks up the configured model (`GET
 /v1/models/{id}`: no tokens, so free), in parallel, each within 1.5 s. Each probe makes one such
@@ -1030,28 +1057,31 @@ Its in-cluster Postgres also needs the `ai_copilot` database: the init script ru
 volume, so run the SQL above in the postgres pod
 (`kubectl -n payops exec -i postgres-0 -- psql -U payops -d payops -v name=ai_copilot -v password=ai-copilot-local`, then the three statements).
 
-| Variable                                 | Default           | Meaning                                                                              |
-| ---------------------------------------- | ----------------- | ------------------------------------------------------------------------------------ |
-| `ANTHROPIC_API_KEY`                      | (empty)           | Your Anthropic API key; never logged                                                 |
-| `ANTHROPIC_MODEL`                        | `claude-opus-5-5` | Model ID                                                                             |
-| `ANTHROPIC_MAX_TOKENS`                   | `1000`            | Output cap per answer (and per title)                                                |
-| `ANTHROPIC_TIMEOUT_SECONDS`              | `15`              | No retries; under the console nginx (18 s) and ingress (20 s) timeouts               |
-| `ANTHROPIC_STREAM_IDLE_TIMEOUT_SECONDS`  | `15`              | Streaming: longest wait for the model's next event; under the proxies' read timeouts |
-| `ANTHROPIC_STREAM_TOTAL_TIMEOUT_SECONDS` | `60`              | Streaming: the whole answer; the console waits 65 s (`STREAM_TIMEOUT_MS`)            |
-| `POSTGRES_HOST`                          | `127.0.0.1`       | Not `localhost`: on Windows that tries IPv6 first (~2 s to fall back)                |
-| `POSTGRES_PORT`                          | `5432`            | `54321` for `pnpm compose:infra` (in `.env.example`)                                 |
-| `POSTGRES_USER` / `POSTGRES_DB`          | `ai_copilot`      | The service's role and database                                                      |
-| `POSTGRES_PASSWORD`                      | (required)        | The role's password                                                                  |
-| `POSTGRES_POOL_SIZE`                     | `5`               | Connections per pod (a hard cap)                                                     |
-| `POSTGRES_CONNECT_TIMEOUT_SECONDS`       | `5`               | Connecting, and waiting for a free pooled connection                                 |
-| `POSTGRES_STATEMENT_TIMEOUT_SECONDS`     | `5`               | Per statement, enforced by the client and the server                                 |
+| Variable                                 | Default                 | Meaning                                                                                       |
+| ---------------------------------------- | ----------------------- | --------------------------------------------------------------------------------------------- |
+| `ANTHROPIC_API_KEY`                      | (empty)                 | Your Anthropic API key; never logged                                                          |
+| `ANTHROPIC_MODEL`                        | `claude-opus-5-5`       | Model ID                                                                                      |
+| `ANTHROPIC_MAX_TOKENS`                   | `1000`                  | Output cap per answer (and per title)                                                         |
+| `ANTHROPIC_TIMEOUT_SECONDS`              | `15`                    | No retries; under the console nginx (18 s) and ingress (20 s) timeouts                        |
+| `ANTHROPIC_STREAM_IDLE_TIMEOUT_SECONDS`  | `15`                    | Streaming: longest wait for the model's next event; under the proxies' read timeouts          |
+| `ANTHROPIC_STREAM_TOTAL_TIMEOUT_SECONDS` | `60`                    | Streaming: the whole answer; the console waits 65 s (`STREAM_TIMEOUT_MS`)                     |
+| `ANTHROPIC_CLASSIFY_TIMEOUT_SECONDS`     | `12`                    | Classifying a dead letter: the model call, after ledger-worker's 3 s                          |
+| `LEDGER_WORKER_URL`                      | `http://127.0.0.1:3001` | ledger-worker's API, for dead letters (`http://ledger-worker:3001` in Compose and Kubernetes) |
+| `LEDGER_WORKER_TIMEOUT_SECONDS`          | `3`                     | Reading a dead letter from ledger-worker                                                      |
+| `POSTGRES_HOST`                          | `127.0.0.1`             | Not `localhost`: on Windows that tries IPv6 first (~2 s to fall back)                         |
+| `POSTGRES_PORT`                          | `5432`                  | `54321` for `pnpm compose:infra` (in `.env.example`)                                          |
+| `POSTGRES_USER` / `POSTGRES_DB`          | `ai_copilot`            | The service's role and database                                                               |
+| `POSTGRES_PASSWORD`                      | (required)              | The role's password                                                                           |
+| `POSTGRES_POOL_SIZE`                     | `5`                     | Connections per pod (a hard cap)                                                              |
+| `POSTGRES_CONNECT_TIMEOUT_SECONDS`       | `5`                     | Connecting, and waiting for a free pooled connection                                          |
+| `POSTGRES_STATEMENT_TIMEOUT_SECONDS`     | `5`                     | Per statement, enforced by the client and the server                                          |
 
 `APP_ENV` takes the same values as in the other services (default `local`). Swagger UI (`/docs`) and
 `/openapi.json` are off in `pre-production` and `production`.
 
-Planned: `/metrics`, JSON logs with `correlation_id`, authentication (then conversations per user
-and tenant), PII masking, a system prompt, and the Copilot's
-retrieval and tools.
+Planned: `/metrics`, JSON logs with `correlation_id` (passed on to ledger-worker), authentication
+(then conversations per user and tenant), PII masking, a system prompt, evals for the dead-letter
+classification, and the Copilot's retrieval and tools.
 
 ## Domain rules
 

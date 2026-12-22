@@ -13,6 +13,7 @@ const getDeadLetterStats = vi.mocked(api.getDeadLetterStats);
 const getDeadLetter = vi.mocked(api.getDeadLetter);
 const requeueDeadLetter = vi.mocked(api.requeueDeadLetter);
 const deleteDeadLetter = vi.mocked(api.deleteDeadLetter);
+const classifyDeadLetter = vi.mocked(api.classifyDeadLetter);
 
 const letter: api.DeadLetterDetail = {
   id: 'id-1',
@@ -186,4 +187,44 @@ it('can delete a requeued message too, but not requeue it', async () => {
   await userEvent.click(await screen.findByText('Delete message'));
   screen.getByText(/already went back to the queue/);
   expect(screen.queryByText('Requeue message')).toBeNull();
+});
+
+// ---- The AI Copilot's classification ------------------------------------------------------
+
+it("doesn't classify until asked, then shows the cause, the action and why", async () => {
+  let resolve: (value: api.DeadLetterClassification) => void = () => {};
+  classifyDeadLetter.mockReturnValueOnce(new Promise((r) => (resolve = r)));
+  open('/id-1');
+  await screen.findByText('Classify');
+  // A paid call: not made just by opening the page.
+  expect(classifyDeadLetter).not.toHaveBeenCalled();
+
+  await userEvent.click(screen.getByText('Classify'));
+  expect(classifyDeadLetter).toHaveBeenCalledExactlyOnceWith('id-1');
+  expect((screen.getByText('Classifying…') as HTMLButtonElement).disabled).toBe(true);
+  resolve({
+    category: 'invalid_payload',
+    action: 'discard',
+    confidence: 'high',
+    summary: 'The currency field is invalid; the provider must resend the event.',
+  });
+
+  await screen.findByText('Invalid payload');
+  screen.getByText('Delete it (it can never succeed)');
+  screen.getByText('High');
+  screen.getByText('The currency field is invalid; the provider must resend the event.');
+  screen.getByText('Classify again');
+  // A suggestion only: nothing was requeued or deleted.
+  expect(requeueDeadLetter).not.toHaveBeenCalled();
+  expect(deleteDeadLetter).not.toHaveBeenCalled();
+});
+
+it('shows why a classification failed, and offers it again', async () => {
+  classifyDeadLetter.mockRejectedValueOnce(new Error('down'));
+  open('/id-1');
+
+  await userEvent.click(await screen.findByText('Classify'));
+
+  expect((await screen.findByRole('alert')).textContent).toContain("Couldn't classify it");
+  expect((screen.getByText('Classify') as HTMLButtonElement).disabled).toBe(false);
 });

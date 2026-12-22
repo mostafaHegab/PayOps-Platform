@@ -10,11 +10,12 @@ import { getErrorMessage } from '../../lib/api';
 import { formatDateTime } from '../../lib/format';
 import { deleteDeadLetter, getDeadLetter, requeueDeadLetter, type DeadLetterDetail } from './api';
 import styles from './deadLetters.module.css';
+import { DeadLetterClassificationCard } from './DeadLetterClassificationCard';
 import { DeadLetterStatusBadge } from './DeadLetterStatusBadge';
 
 /**
  * The page of one dead letter, at /dashboard/ledger-accounts/dead-letter/:id: why it failed,
- * the message itself, requeue and delete.
+ * the message itself, the AI Copilot's classification, requeue and delete.
  */
 export function DeadLetterPage() {
   // The :id part of the URL. The route always has one; '' only satisfies TypeScript.
@@ -110,6 +111,9 @@ export function DeadLetterPage() {
                 />
               </dl>
             </Card>
+
+            {/* key: a fresh card (no old result) if the page moves to another dead letter. */}
+            <DeadLetterClassificationCard key={letter.id} id={letter.id} />
 
             <Card icon="code" title="Body" wide>
               <pre className={cardStyles.code}>{formatBody(letter.body)}</pre>

@@ -75,3 +75,29 @@ export async function requeueDeadLetter(id: string): Promise<void> {
 export async function deleteDeadLetter(id: string): Promise<void> {
   await api.delete(`/dead-letters/${encodeURIComponent(id)}`);
 }
+
+/** The AI Copilot's reading of why a dead letter failed. Closed lists, checked by the service. */
+export interface DeadLetterClassification {
+  category:
+    | 'invalid_payload'
+    | 'data_conflict'
+    | 'database_unavailable'
+    | 'timeout'
+    | 'code_bug'
+    | 'unknown';
+  action: 'requeue' | 'fix_then_requeue' | 'discard' | 'investigate';
+  confidence: 'low' | 'medium' | 'high';
+  /** One or two plain sentences, at most 300 characters. */
+  summary: string;
+}
+
+/**
+ * Asks the AI Copilot to classify a dead letter (a paid model call each time; nothing is
+ * saved). Served by ai-copilot under /api/v1, not by ledger-worker.
+ */
+export async function classifyDeadLetter(id: string): Promise<DeadLetterClassification> {
+  const response = await api.post<DeadLetterClassification>(
+    `/v1/dead-letters/${encodeURIComponent(id)}/classification`,
+  );
+  return response.data;
+}
