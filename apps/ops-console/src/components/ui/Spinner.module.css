@@ -7,6 +7,10 @@
   border-top-color: var(--color-accent);
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
+  /* Never squeezed: in a scrolling flex column (the chat, the conversation list) items shrink
+     when the content is taller than the box. Text can't go below its lines, but this div is
+     empty, so its height would drop to the borders and the ring become a flat line. */
+  flex-shrink: 0;
 }
 
 @keyframes spin {
