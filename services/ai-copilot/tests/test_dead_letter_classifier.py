@@ -15,6 +15,7 @@ from app.copilot import Copilot, ModelOutputError
 from app.dead_letters.classification import DeadLetterClassification
 from app.dead_letters.classifier import (
     CLASSIFY_SYSTEM_PROMPT,
+    CLASSIFY_TASK,
     DeadLetterClassifier,
     DeadLetterNotFoundError,
 )
@@ -171,7 +172,9 @@ def test_classify_sends_only_the_facts_as_tagged_data() -> None:
     assert system == CLASSIFY_SYSTEM_PROMPT
     assert output is DeadLetterClassification
     assert timeout == 12
-    assert content.startswith("<dead_letter>\n") and content.endswith("\n</dead_letter>")
+    # The data in tags first, then the task.
+    assert content.startswith("<dead_letter>\n")
+    assert content.endswith(f"\n</dead_letter>\n\n{CLASSIFY_TASK}")
     assert '"reason": "retries-exhausted"' in content
     assert "4111" not in content
 

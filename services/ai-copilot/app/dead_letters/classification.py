@@ -23,11 +23,17 @@ class DeadLetterClassification(BaseModel):
     # field fails validation instead of being passed on.
     model_config = ConfigDict(extra="forbid")
 
+    # The descriptions are part of the schema the model is given: keep them in step with the
+    # system prompt (classifier.py).
     category: Category = Field(description="The most likely cause of the failure.")
-    action: Action = Field(description="What an operator should do next.")
+    action: Action = Field(description="What the operator should do next with the message.")
     confidence: Confidence = Field(
-        description="low when the facts don't tell the possible causes apart."
+        description="high: one cause fits; medium: one is clearly the most likely; low: "
+        "several fit."
     )
     summary: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)
-    ] = Field(description="One or two plain sentences for an operator: no Markdown.")
+    ] = Field(
+        description="One or two plain sentences for the operator, no Markdown: the likely "
+        "cause, the fact that points to it, and the next step."
+    )

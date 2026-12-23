@@ -1034,7 +1034,11 @@ uv run ruff check . && uv run mypy .
   `currency`, each only if it matches a strict pattern (lowercase letters, a currency code, an
   integer; no digits in the tokens, so no card number, IBAN or email can pass), plus the names of
   missing or invalid fields. The error message (`lastError`), the headers and the raw body are
-  never sent, so causes the reason alone can't tell apart come back with low confidence. Errors:
+  never sent, so causes the reason alone can't tell apart come back with low confidence. The
+  system prompt (`app/dead_letters/classifier.py`) describes ledger-worker's real behaviour:
+  what it retries and dead-letters, what `attempts` counts, and what a requeue does (same body,
+  deduplicated). It also says what each fact means, which causes fit each reason, and how to set
+  the confidence. The user turn is the facts in `<dead_letter>` tags, then the task. Errors:
   `502`/`504` when ledger-worker fails or doesn't answer within 3 s, or as for sending when the
   model does; the model gets 12 s (3 + 12 stays under nginx's 18 s). Nothing is saved: each call
   asks the model again. Not covered by evals yet (`evals/` is planned).
