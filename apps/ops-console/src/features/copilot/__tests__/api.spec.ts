@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setLanguage } from '../../../i18n/language';
 import { ApiError, getErrorMessage } from '../../../lib/api';
 import { isNotFound, sendMessage, startConversation, type Turn } from '../api';
 
@@ -46,6 +47,17 @@ describe('streamed turns', () => {
     expect(init?.headers).toMatchObject({ Accept: 'text/event-stream' });
     expect(init?.body).toBe('{"message":"hello"}');
     expect(init?.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it('asks for the language of the console', async () => {
+    fetchMock.mockImplementation(async () =>
+      events(`event: done\ndata: ${JSON.stringify(TURN)}\n\n`),
+    );
+    setLanguage('ar');
+    await startConversation('evt_1001', () => {});
+    setLanguage('en');
+
+    expect(fetchMock.mock.calls[0][1]?.headers).toMatchObject({ 'Accept-Language': 'ar' });
   });
 
   it('sends to the conversation in the path', async () => {

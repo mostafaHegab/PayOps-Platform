@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { useI18n } from '../../i18n';
+import type { Messages } from '../../i18n/en';
 import { axisTicks } from '../../lib/chartDays';
 import styles from './DailyChart.module.css';
 
@@ -8,23 +10,15 @@ export interface DailyCount {
   count: number;
 }
 
+export type ChartUnit = keyof Messages['chart']['units'];
+
 interface DailyChartProps {
   title: string;
-  /** What is counted, for the tooltip and the table: "events". */
-  unit: string;
+  /** What is counted, for the tooltip and the table. */
+  unit: ChartUnit;
   /** One entry per day, oldest first, also for the days with 0. */
   data: DailyCount[];
 }
-
-const number = new Intl.NumberFormat('en-US');
-const shortDay = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' });
-// Short, so that the tooltip fits on a phone.
-const tooltipDay = new Intl.DateTimeFormat('en-US', {
-  weekday: 'short',
-  month: 'short',
-  day: 'numeric',
-});
-const longDay = new Intl.DateTimeFormat('en-US', { dateStyle: 'full' });
 
 // T00:00: without it the day would be read as midnight UTC, the day before in America.
 const toDate = (day: string) => new Date(`${day}T00:00`);
@@ -34,6 +28,7 @@ const toDate = (day: string) => new Date(`${day}T00:00`);
  * number; the table below has all of them, for the keyboard and for screen readers.
  */
 export function DailyChart({ title, unit, data }: DailyChartProps) {
+  const { t, formatNumber, formatShortDay, formatWeekday, formatLongDay } = useI18n();
   const [hovered, setHovered] = useState<number | null>(null);
   const ticks = axisTicks(Math.max(...data.map((entry) => entry.count)));
   const top = ticks[ticks.length - 1];
@@ -47,7 +42,7 @@ export function DailyChart({ title, unit, data }: DailyChartProps) {
       <div className={styles.chart} aria-hidden="true">
         {ticks.map((tick) => (
           <div key={tick} className={styles.gridline} style={{ bottom: percentOf(tick) }}>
-            <span className={styles.tick}>{number.format(tick)}</span>
+            <span className={styles.tick}>{formatNumber(tick)}</span>
           </div>
         ))}
 
@@ -62,7 +57,7 @@ export function DailyChart({ title, unit, data }: DailyChartProps) {
             >
               <div className={styles.bar} style={{ height: percentOf(count) }} />
               {(data.length - 1 - index) % labelEvery === 0 && (
-                <span className={styles.day}>{shortDay.format(toDate(day))}</span>
+                <span className={styles.day}>{formatShortDay(toDate(day))}</span>
               )}
             </div>
           ))}
@@ -72,35 +67,35 @@ export function DailyChart({ title, unit, data }: DailyChartProps) {
           <div
             className={styles.tooltip}
             style={
-              // Grows away from the nearest edge, so it never leaves the chart.
+              // Grows away from the nearest edge, so it never leaves the chart. "Inline start"
+              // is the left, or the right in Arabic, where the whole chart is mirrored.
               hovered < data.length / 2
-                ? { left: `${(hovered / data.length) * 100}%` }
-                : { right: `${((data.length - 1 - hovered) / data.length) * 100}%` }
+                ? { insetInlineStart: `${(hovered / data.length) * 100}%` }
+                : { insetInlineEnd: `${((data.length - 1 - hovered) / data.length) * 100}%` }
             }
           >
-            <strong>
-              {number.format(active.count)} {active.count === 1 ? unit.replace(/s$/, '') : unit}
-            </strong>
-            {tooltipDay.format(toDate(active.day))}
+            {/* Short texts, so that the tooltip fits on a phone. */}
+            <strong>{t.chart.units[unit].count(active.count)}</strong>
+            {formatWeekday(toDate(active.day))}
           </div>
         )}
       </div>
 
       <details className={styles.details}>
-        <summary>Show as a table</summary>
+        <summary>{t.chart.showTable}</summary>
         <div className={styles.tableScroll}>
           <table aria-label={title}>
             <thead>
               <tr>
-                <th>Day</th>
-                <th>{unit}</th>
+                <th>{t.chart.day}</th>
+                <th>{t.chart.units[unit].name}</th>
               </tr>
             </thead>
             <tbody>
               {data.map(({ day, count }) => (
                 <tr key={day}>
-                  <td>{longDay.format(toDate(day))}</td>
-                  <td>{number.format(count)}</td>
+                  <td>{formatLongDay(toDate(day))}</td>
+                  <td>{formatNumber(count)}</td>
                 </tr>
               ))}
             </tbody>

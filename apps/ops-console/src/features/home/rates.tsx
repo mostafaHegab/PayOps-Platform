@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { StatCard } from '../../components/ui/StatCards';
+import { useI18n } from '../../i18n';
 import {
   getLedgerTransactionStats,
   type LedgerFilters,
@@ -11,24 +12,24 @@ import {
   type WebhookEventStats,
 } from '../webhook-events/api';
 
-const number = new Intl.NumberFormat('en-US');
-const percent = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1 });
-
 interface RateCardProps {
   label: string;
   tone: 'teal' | 'amber' | 'red';
   /** undefined while loading. */
   part?: number;
   total?: number;
-  /** What `total` counts. */
-  unit: string;
+  /** The two numbers in words. */
+  describe: (part: string, total: string) => string;
+  /** Shown when `total` is 0. */
+  none: string;
   failed: boolean;
 }
 
 /** One rate, with the two numbers it comes from. */
-function RateCard({ label, tone, part, total, unit, failed }: RateCardProps) {
+function RateCard({ label, tone, part, total, describe, none, failed }: RateCardProps) {
+  const { t, formatNumber, formatPercent } = useI18n();
   if (failed) {
-    return <StatCard label={label} tone={tone} value="–" note="Could not load" />;
+    return <StatCard label={label} tone={tone} value="–" note={t.common.couldNotLoad} />;
   }
   if (part === undefined || total === undefined) {
     return <StatCard label={label} tone={tone} value="…" />;
@@ -37,14 +38,15 @@ function RateCard({ label, tone, part, total, unit, failed }: RateCardProps) {
     <StatCard
       label={label}
       tone={tone}
-      value={total > 0 ? percent.format(part / total) : '–'}
-      note={total > 0 ? `${number.format(part)} of ${number.format(total)} ${unit}` : `No ${unit}`}
+      value={total > 0 ? formatPercent(part / total) : '–'}
+      note={total > 0 ? describe(formatNumber(part), formatNumber(total)) : none}
     />
   );
 }
 
 /** Succeeded events out of the finished ones: a pending event can still go either way. */
 export function PaymentSuccessRate({ filters }: { filters: WebhookEventFilters }) {
+  const { t } = useI18n();
   const [stats, setStats] = useState<WebhookEventStats>();
   const [failed, setFailed] = useState(false);
 
@@ -56,11 +58,12 @@ export function PaymentSuccessRate({ filters }: { filters: WebhookEventFilters }
 
   return (
     <RateCard
-      label="Success rate"
+      label={t.home.successRate}
       tone="teal"
       part={stats?.succeeded}
       total={stats && stats.succeeded + stats.failed}
-      unit="finished events"
+      describe={t.home.ofFinishedEvents}
+      none={t.home.noFinishedEvents}
       failed={failed}
     />
   );
@@ -71,6 +74,7 @@ export function PaymentSuccessRate({ filters }: { filters: WebhookEventFilters }
  * transactions, not money, so different currencies can be taken together.
  */
 export function LedgerRates({ filters }: { filters: LedgerFilters }) {
+  const { t } = useI18n();
   const [stats, setStats] = useState<LedgerTransactionStats>();
   const [failed, setFailed] = useState(false);
 
@@ -89,19 +93,21 @@ export function LedgerRates({ filters }: { filters: LedgerFilters }) {
   return (
     <>
       <RateCard
-        label="Refund rate"
+        label={t.home.refundRate}
         tone="amber"
         part={count('refund')}
         total={payments}
-        unit="payments"
+        describe={t.home.ofPayments}
+        none={t.home.noPayments}
         failed={failed}
       />
       <RateCard
-        label="Chargeback rate"
+        label={t.home.chargebackRate}
         tone="red"
         part={count('chargeback')}
         total={payments}
-        unit="payments"
+        describe={t.home.ofPayments}
+        none={t.home.noPayments}
         failed={failed}
       />
     </>

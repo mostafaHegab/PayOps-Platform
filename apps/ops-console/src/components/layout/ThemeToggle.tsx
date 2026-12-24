@@ -1,4 +1,5 @@
 import { useLayoutEffect, useState } from 'react';
+import { useI18n } from '../../i18n';
 import styles from './Header.module.css';
 
 type Theme = 'light' | 'dark';
@@ -16,8 +17,10 @@ function getInitialTheme(): Theme {
 
 /** The button that switches between light and dark mode. */
 export function ThemeToggle() {
+  const { t } = useI18n();
   const [theme, setTheme] = useState<Theme>(getInitialTheme);
   const otherTheme = theme === 'dark' ? 'light' : 'dark';
+  const label = otherTheme === 'dark' ? t.layout.darkMode : t.layout.lightMode;
 
   // <html data-theme="..."> is what index.css picks the colours by. A layout effect runs
   // before the browser paints, so the first frame already has the right colours.
@@ -33,9 +36,9 @@ export function ThemeToggle() {
   return (
     <button
       type="button"
-      className={`${styles.iconButton} ${styles.theme}`}
-      aria-label={`Switch to ${otherTheme} mode`}
-      title={`Switch to ${otherTheme} mode`}
+      className={styles.iconButton}
+      aria-label={label}
+      title={label}
       onClick={handleClick}
     >
       <svg

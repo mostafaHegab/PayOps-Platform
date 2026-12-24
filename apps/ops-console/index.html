@@ -1,24 +1,32 @@
 <!doctype html>
 <!-- The landing page at /: plain HTML, CSS and JS, no React. The React app is a separate page,
-     dashboard/index.html, served at /dashboard. -->
+     dashboard/index.html, served at /dashboard.
+     The English is here; data-i18n names each text's Arabic in landing/ar.js. -->
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>PayOps Ops Console</title>
+    <title data-i18n="page.title">PayOps Ops Console</title>
     <meta
+      data-i18n-content="page.description"
       name="description"
       content="Operations console for the PayOps payments platform: webhooks, ledger and dead letters."
     />
     <script src="/theme.js"></script>
+    <script src="/landing-language.js"></script>
     <link rel="stylesheet" href="/landing/landing.css" />
     <script type="module" src="/landing/landing.js"></script>
   </head>
   <body>
     <header class="site-header">
       <div class="site-header-inner">
-        <a class="brand" href="#overview" aria-label="PayOps Ops Console, back to top">
+        <a
+          class="brand"
+          href="#overview"
+          aria-label="PayOps Ops Console, back to top"
+          data-i18n-label="label.brand"
+        >
           <span class="mark">
             <svg
               width="1em"
@@ -35,17 +43,20 @@
               <path d="M4 7h12a4 4 0 0 1 0 8H9v4M4 7v12M8 11h8" />
             </svg>
           </span>
-          <span class="name">PayOps <span class="product">Ops Console</span></span>
+          <span class="name"
+            >PayOps <span data-i18n="product" class="product">Ops Console</span></span
+          >
         </a>
         <div class="actions">
-          <nav aria-label="Page sections">
+          <nav aria-label="Page sections" data-i18n-label="label.sections">
             <ul class="links">
-              <li><a href="#overview">Overview</a></li>
-              <li><a href="#capabilities">Capabilities</a></li>
-              <li><a href="#how-it-works">How it works</a></li>
+              <li><a data-i18n="nav.overview" href="#overview">Overview</a></li>
+              <li><a data-i18n="nav.capabilities" href="#capabilities">Capabilities</a></li>
+              <li><a data-i18n="nav.howItWorks" href="#how-it-works">How it works</a></li>
             </ul>
           </nav>
-          <a class="cta" href="/dashboard">Open Dashboard</a>
+          <a data-i18n="nav.dashboard" class="cta" href="/dashboard">Open Dashboard</a>
+          <button id="language-toggle" class="language-toggle" type="button" hidden></button>
           <button id="theme-toggle" class="theme-toggle" type="button" hidden>
             <svg
               class="icon-sun"
@@ -85,42 +96,56 @@
       <section id="overview" class="hero" aria-labelledby="overview-title">
         <div class="container hero-inner">
           <div>
-            <p class="eyebrow">Payments operations</p>
-            <h1 id="overview-title" class="title">
+            <p data-i18n="hero.eyebrow" class="eyebrow">Payments operations</p>
+            <h1 data-i18n="hero.title" id="overview-title" class="title">
               Every payment event, from provider webhook to ledger posting.
             </h1>
-            <p class="lead">
+            <p data-i18n="hero.lead" class="lead">
               The Ops Console is where operations staff follow money through PayOps: the webhooks
               payment providers send, the double-entry ledger they produce, and the failures that
               need a person. Look up an event, see its postings, and fix what went wrong, safely.
             </p>
-            <ul class="facts" aria-label="At a glance">
-              <li><strong>Signed</strong> provider webhooks</li>
-              <li><strong>Double-entry</strong> ledger</li>
-              <li><strong>Idempotent</strong> replays</li>
+            <ul class="facts" aria-label="At a glance" data-i18n-label="label.facts">
+              <li>
+                <strong data-i18n="facts.signed">Signed</strong>
+                <span data-i18n="facts.signedOf">provider webhooks</span>
+              </li>
+              <li>
+                <strong data-i18n="facts.double">Double-entry</strong>
+                <span data-i18n="facts.doubleOf">ledger</span>
+              </li>
+              <li>
+                <strong data-i18n="facts.idempotent">Idempotent</strong>
+                <span data-i18n="facts.idempotentOf">replays</span>
+              </li>
             </ul>
           </div>
           <figure class="preview">
             <figcaption>
-              <span class="preview-title">Webhook events</span><span>Example data</span>
+              <span data-i18n="webhookEvents" class="preview-title">Webhook events</span
+              ><span data-i18n="preview.example">Example data</span>
             </figcaption>
             <ul>
               <li>
-                <span><span class="badge blue">purchase</span></span
-                ><span class="badge teal">succeeded</span
+                <span><span data-i18n="operation.purchase" class="badge blue">purchase</span></span
+                ><span data-i18n="status.succeeded" class="badge teal">succeeded</span
                 ><span class="preview-amount">$246.80</span>
               </li>
               <li>
-                <span><span class="badge violet">authorize</span></span
-                ><span class="badge teal">succeeded</span><span class="preview-amount">$90.00</span>
+                <span
+                  ><span data-i18n="operation.authorize" class="badge violet">authorize</span></span
+                ><span data-i18n="status.succeeded" class="badge teal">succeeded</span
+                ><span class="preview-amount">$90.00</span>
               </li>
               <li>
-                <span><span class="badge amber">refund</span></span
-                ><span class="badge amber">pending</span><span class="preview-amount">$34.50</span>
+                <span><span data-i18n="operation.refund" class="badge amber">refund</span></span
+                ><span data-i18n="status.pending" class="badge amber">pending</span
+                ><span class="preview-amount">$34.50</span>
               </li>
               <li>
-                <span><span class="badge blue">purchase</span></span
-                ><span class="badge red">failed</span><span class="preview-amount">$172.76</span>
+                <span><span data-i18n="operation.purchase" class="badge blue">purchase</span></span
+                ><span data-i18n="status.failed" class="badge red">failed</span
+                ><span class="preview-amount">$172.76</span>
               </li>
             </ul>
           </figure>
@@ -129,10 +154,11 @@
 
       <section id="capabilities" class="section" aria-labelledby="capabilities-title">
         <div class="container">
-          <h2 id="capabilities-title" class="section-title">What you can do</h2>
-          <p class="section-lead">
-            One place for the work that keeps payments correct. Parts marked Planned have no screen
-            yet.
+          <h2 data-i18n="capabilities.title" id="capabilities-title" class="section-title">
+            What you can do
+          </h2>
+          <p data-i18n="capabilities.lead" class="section-lead">
+            One place for the work that keeps payments correct.
           </p>
           <ul class="cards">
             <li class="card">
@@ -152,8 +178,8 @@
                   <path d="M3 13h5l1.5 3h5L16 13h5M5 5h14l2 8v6H3v-6l2-8z" />
                 </svg>
               </span>
-              <h3 class="card-title">Webhook events</h3>
-              <p>
+              <h3 data-i18n="webhookEvents" class="card-title">Webhook events</h3>
+              <p data-i18n="webhooks.text">
                 Every payment event the platform stored: its amount, status, merchant and metadata.
                 Filter the list to find the one you need.
               </p>
@@ -175,8 +201,8 @@
                   <path d="M4 12a8 8 0 1 0 2.3-5.6M4 4v4.5h4.5" />
                 </svg>
               </span>
-              <h3 class="card-title">Replay</h3>
-              <p>
+              <h3 data-i18n="replay.title" class="card-title">Replay</h3>
+              <p data-i18n="replay.text">
                 Send a stored event through the pipeline again after a fix. Processing is
                 idempotent, so a replay never posts money twice.
               </p>
@@ -198,8 +224,8 @@
                   <path d="M5 4h11l3 3v13H5zM9 9h6M9 13h6M9 17h4" />
                 </svg>
               </span>
-              <h3 class="card-title">Ledger and balances</h3>
-              <p>
+              <h3 data-i18n="ledger.title" class="card-title">Ledger and balances</h3>
+              <p data-i18n="ledger.text">
                 Double-entry ledger transactions and merchant balances derived from their postings,
                 never edited by hand.
               </p>
@@ -221,8 +247,8 @@
                   <path d="M12 4l9 16H3l9-16zM12 10v4M12 17.5v.5" />
                 </svg>
               </span>
-              <h3 class="card-title">Dead letters <span class="planned">Planned</span></h3>
-              <p>
+              <h3 class="card-title" data-i18n="deadLetters.title">Dead letters</h3>
+              <p data-i18n="deadLetters.text">
                 Messages that failed after every retry, with the reason. Fix the cause, then requeue
                 them.
               </p>
@@ -246,10 +272,10 @@
                   />
                 </svg>
               </span>
-              <h3 class="card-title">AI Copilot <span class="planned">Planned</span></h3>
-              <p>
-                Ask policy questions with cited answers, investigate failures, and approve its
-                suggested actions before anything runs.
+              <h3 class="card-title" data-i18n="copilot.title">AI Copilot</h3>
+              <p data-i18n="copilot.text">
+                Chat in English or Arabic, with every conversation saved. For a dead letter, get its
+                likely cause and a suggested next step; you decide what to do.
               </p>
             </li>
           </ul>
@@ -258,53 +284,59 @@
 
       <section id="how-it-works" class="section muted" aria-labelledby="how-it-works-title">
         <div class="container">
-          <h2 id="how-it-works-title" class="section-title">How money moves</h2>
+          <h2 data-i18n="flow.title" id="how-it-works-title" class="section-title">
+            How money moves
+          </h2>
           <ol class="flow">
             <li class="step">
               <span class="step-number" aria-hidden="true">1</span>
-              <h3 class="step-title">Provider sends a webhook</h3>
-              <p>A payment provider reports a purchase, refund or authorization.</p>
+              <h3 data-i18n="flow.sendTitle" class="step-title">Provider sends a webhook</h3>
+              <p data-i18n="flow.sendText">
+                A payment provider reports a purchase, refund or authorization.
+              </p>
             </li>
             <li class="step">
               <span class="step-number" aria-hidden="true">2</span>
-              <h3 class="step-title">Webhook API verifies it</h3>
-              <p>
+              <h3 data-i18n="flow.verifyTitle" class="step-title">Webhook API verifies it</h3>
+              <p data-i18n="flow.verifyText">
                 Checks the HMAC signature, stores the raw event once per provider and event id, and
                 publishes it.
               </p>
             </li>
             <li class="step">
               <span class="step-number" aria-hidden="true">3</span>
-              <h3 class="step-title">Ledger worker posts it</h3>
-              <p>
+              <h3 data-i18n="flow.postTitle" class="step-title">Ledger worker posts it</h3>
+              <p data-i18n="flow.postText">
                 Consumes the event from RabbitMQ and records balanced double-entry postings,
                 retrying or dead-lettering on failure.
               </p>
             </li>
             <li class="step">
               <span class="step-number" aria-hidden="true">4</span>
-              <h3 class="step-title">You see it here</h3>
-              <p>Follow the event, the money movement and any failure in one place.</p>
+              <h3 data-i18n="flow.seeTitle" class="step-title">You see it here</h3>
+              <p data-i18n="flow.seeText">
+                Follow the event, the money movement and any failure in one place.
+              </p>
             </li>
           </ol>
 
-          <h3 class="principles-title">Rules the platform never breaks</h3>
+          <h3 data-i18n="rules.title" class="principles-title">Rules the platform never breaks</h3>
           <dl class="principles">
             <div class="principle">
-              <dt>Money in minor units</dt>
-              <dd>
+              <dt data-i18n="rules.moneyTitle">Money in minor units</dt>
+              <dd data-i18n="rules.moneyText">
                 Amounts are integers (cents, halalas) with an explicit currency. No floating point.
               </dd>
             </div>
             <div class="principle">
-              <dt>Append-only ledger</dt>
-              <dd>
+              <dt data-i18n="rules.appendTitle">Append-only ledger</dt>
+              <dd data-i18n="rules.appendText">
                 Postings are never updated or deleted, and every transaction's postings sum to zero.
               </dd>
             </div>
             <div class="principle">
-              <dt>At-least-once, processed once</dt>
-              <dd>
+              <dt data-i18n="rules.onceTitle">At-least-once, processed once</dt>
+              <dd data-i18n="rules.onceText">
                 Duplicate deliveries are detected by provider and event id, so retries are safe.
               </dd>
             </div>
@@ -316,10 +348,12 @@
     <footer class="site-footer">
       <div class="site-footer-inner">
         <p>
-          <strong class="site-footer-name">PayOps Platform</strong> · a simulated
-          payments-operations platform.
+          <strong class="site-footer-name">PayOps Platform</strong>
+          <span data-i18n="footer.about">· a simulated payments-operations platform.</span>
         </p>
-        <p class="notice">Synthetic data only: no real customers, cards or accounts.</p>
+        <p data-i18n="footer.notice" class="notice">
+          Synthetic data only: no real customers, cards or accounts.
+        </p>
         <p class="copyright">© <span id="copyright-year">2026</span> PayOps</p>
       </div>
     </footer>

@@ -7,7 +7,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from app.api.dependencies import get_dead_letter_classifier
+from app.api.dependencies import RequestLanguage, get_dead_letter_classifier
 from app.conversations.schemas import ErrorOut
 from app.copilot import ModelOutputError
 from app.dead_letters.classification import DeadLetterClassification
@@ -35,15 +35,16 @@ ERRORS: dict[int | str, dict[str, Any]] = {
 
 @router.post("/{dead_letter_id}/classification", responses=ERRORS)
 async def classify_dead_letter(
-    dead_letter_id: uuid.UUID, classifier: Classifier
+    dead_letter_id: uuid.UUID, classifier: Classifier, language: RequestLanguage
 ) -> DeadLetterClassification:
     """Classify why a dead letter failed: its likely cause and what to do next.
 
     A POST: each call asks the model again (a paid call), and nothing is saved. The model sees
     only allowlisted facts (the reason, the attempts, the queue, and a few checked fields of
-    the body); never the error message or the raw body.
+    the body); never the error message or the raw body. `summary` is in the language of the
+    Accept-Language header (English or Arabic); the other fields are codes.
     """
-    return await classifier.classify(dead_letter_id)
+    return await classifier.classify(dead_letter_id, language)
 
 
 def register_error_handlers(app: FastAPI) -> None:

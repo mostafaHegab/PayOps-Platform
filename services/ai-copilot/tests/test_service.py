@@ -17,6 +17,7 @@ from app.conversations.service import (
     TurnSaved,
 )
 from app.copilot import TITLE_MAX_LENGTH, Copilot
+from app.language import Language
 from tests.conftest import make_conversation, make_message
 
 
@@ -32,8 +33,10 @@ class FakeCopilot:
         self.histories: list[list[tuple[str, str]]] = []
         self.title_cancelled = False
         self.stream_pieces = ["Hi", "!"]
+        self.languages: list[Language] = []
 
-    async def answer(self, history: list[tuple[str, str]], message: str) -> str:
+    async def answer(self, history: list[tuple[str, str]], message: str, language: Language) -> str:
+        self.languages.append(language)
         self.histories.append(list(history))
         await asyncio.sleep(self.answer_delay)
         if self.answer_error:
@@ -41,9 +44,10 @@ class FakeCopilot:
         return self.answer_text
 
     async def stream_answer(
-        self, history: list[tuple[str, str]], message: str
+        self, history: list[tuple[str, str]], message: str, language: Language
     ) -> AsyncIterator[str]:
         """Yields stream_pieces, answer_delay apart; then raises answer_error, if set."""
+        self.languages.append(language)
         self.histories.append(list(history))
         for piece in self.stream_pieces:
             await asyncio.sleep(self.answer_delay)
@@ -368,3 +372,21 @@ def test_reply_stream_to_a_conversation_deleted_meanwhile_is_not_found() -> None
 
     with pytest.raises(ConversationNotFoundError):
         asyncio.run(run())
+
+
+def test_every_way_of_sending_passes_the_language_to_the_model() -> None:
+    service, repository, copilot = _service()
+    repository.conversation = make_conversation()
+    conversation_id = repository.conversation.id
+
+    async def send_all() -> None:
+        await service.start("hi", "ar")
+        await service.reply(conversation_id, "hi", "ar")
+        async for _ in service.start_stream("hi", "ar"):
+            pass
+        async for _ in await service.reply_stream(conversation_id, "hi", "ar"):
+            pass
+
+    asyncio.run(send_all())
+
+    assert copilot.languages == ["ar"] * 4

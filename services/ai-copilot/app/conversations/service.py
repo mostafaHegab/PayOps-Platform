@@ -11,6 +11,7 @@ import anthropic
 from app.conversations.models import Conversation
 from app.conversations.repository import ConversationRepository, Turn
 from app.copilot import TITLE_MAX_LENGTH, Copilot
+from app.language import DEFAULT_LANGUAGE, Language
 
 logger = logging.getLogger(__name__)
 
@@ -48,7 +49,7 @@ class ConversationService:
         self.repository = repository  # public: the read endpoints use it directly
         self._copilot = copilot
 
-    async def start(self, message: str) -> Turn:
+    async def start(self, message: str, language: Language = DEFAULT_LANGUAGE) -> Turn:
         """Answer a first message, title the conversation, and save both in one transaction.
 
         The answer and the title are two model calls, made at the same time, so the turn
@@ -56,6 +57,7 @@ class ConversationService:
         if the answer fails, there is no conversation (it can't exist without messages).
 
         :param message: The user's first message.
+        :param language: The console's language, for an answer to a message without a clear one.
         :returns: The new conversation and its first two messages.
         :raises anthropic.AnthropicError: The answer failed (a failed title doesn't fail
             the turn).
@@ -63,7 +65,7 @@ class ConversationService:
         # TaskGroup: if the answer fails, the title call is cancelled instead of left running.
         try:
             async with asyncio.TaskGroup() as group:
-                answer = group.create_task(self._copilot.answer([], message))
+                answer = group.create_task(self._copilot.answer([], message, language))
                 title = group.create_task(self._title(message))
         except ExceptionGroup as failed:
             # A TaskGroup reports errors wrapped in an ExceptionGroup, which the API's handlers
@@ -72,7 +74,9 @@ class ConversationService:
             raise failed.exceptions[0] from None
         return await self.repository.create_conversation(title.result(), message, answer.result())
 
-    async def reply(self, conversation_id: uuid.UUID, message: str) -> Turn:
+    async def reply(
+        self, conversation_id: uuid.UUID, message: str, language: Language = DEFAULT_LANGUAGE
+    ) -> Turn:
         """Answer a message in an existing conversation, with its recent history, and save it.
 
         Two requests at once in the same conversation each read the history before the other
@@ -81,16 +85,19 @@ class ConversationService:
 
         :param conversation_id: The conversation.
         :param message: The user's message.
+        :param language: As for start().
         :returns: The updated conversation and the two new messages.
         :raises ConversationNotFoundError: No such conversation (checked before calling the
             model, so a wrong id costs nothing).
         :raises anthropic.AnthropicError: The answer failed; nothing is saved.
         """
         history = await self._history(conversation_id)
-        answer = await self._copilot.answer(history, message)
+        answer = await self._copilot.answer(history, message, language)
         return await self._save_reply(conversation_id, message, answer)
 
-    async def start_stream(self, message: str) -> AsyncIterator[StreamEvent]:
+    async def start_stream(
+        self, message: str, language: Language = DEFAULT_LANGUAGE
+    ) -> AsyncIterator[StreamEvent]:
         """start(), streamed: the answer's pieces as they come, then the saved turn.
 
         As in start(), the title is asked for at the same time, and nothing is saved until
@@ -98,6 +105,7 @@ class ConversationService:
         model call and the title call are cancelled and nothing is saved.
 
         :param message: The user's first message.
+        :param language: As for start().
         :returns: AnswerDelta events, then one TurnSaved.
         :raises StreamTimeoutError: The answer stalled or took too long; nothing is saved.
         :raises anthropic.AnthropicError: The answer failed; nothing is saved.
@@ -107,7 +115,7 @@ class ConversationService:
         title = asyncio.create_task(self._title(message))
         try:
             parts: list[str] = []
-            async for text in self._copilot.stream_answer([], message):
+            async for text in self._copilot.stream_answer([], message, language):
                 parts.append(text)
                 yield AnswerDelta(text)
             # Usually done by now (a title is short); _title never raises.
@@ -119,7 +127,7 @@ class ConversationService:
         yield TurnSaved(turn)
 
     async def reply_stream(
-        self, conversation_id: uuid.UUID, message: str
+        self, conversation_id: uuid.UUID, message: str, language: Language = DEFAULT_LANGUAGE
     ) -> AsyncIterator[StreamEvent]:
         """reply(), streamed. Checks the conversation and loads its history first, on await.
 
@@ -128,6 +136,7 @@ class ConversationService:
 
         :param conversation_id: The conversation.
         :param message: The user's message.
+        :param language: As for start().
         :returns: AnswerDelta events, then one TurnSaved.
         :raises ConversationNotFoundError: No such conversation (on await, before streaming),
             or it was deleted while the model was answering (from the stream).
@@ -135,14 +144,18 @@ class ConversationService:
         :raises anthropic.AnthropicError: From the stream; nothing is saved.
         """
         history = await self._history(conversation_id)
-        return self._reply_events(conversation_id, history, message)
+        return self._reply_events(conversation_id, history, message, language)
 
     async def _reply_events(
-        self, conversation_id: uuid.UUID, history: list[tuple[str, str]], message: str
+        self,
+        conversation_id: uuid.UUID,
+        history: list[tuple[str, str]],
+        message: str,
+        language: Language,
     ) -> AsyncIterator[StreamEvent]:
         """The stream of reply_stream(): the answer's pieces, then the saved turn."""
         parts: list[str] = []
-        async for text in self._copilot.stream_answer(history, message):
+        async for text in self._copilot.stream_answer(history, message, language):
             parts.append(text)
             yield AnswerDelta(text)
         yield TurnSaved(await self._save_reply(conversation_id, message, "".join(parts)))

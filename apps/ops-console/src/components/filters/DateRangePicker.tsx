@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { useI18n } from '../../i18n';
 import { datePresets, type DateRange } from '../../lib/dateRange';
 import { Button } from '../ui/Button';
 import styles from './filters.module.css';
@@ -11,6 +12,7 @@ interface DateRangePickerProps {
 
 /** A list of ready-made ranges, applied at once, and a custom one with two dates. */
 export function DateRangePicker({ value, onChange }: DateRangePickerProps) {
+  const { t } = useI18n();
   const applied = `${value.preset} ${value.from} ${value.to}`;
   // Set when "Custom range…" is picked but its dates are not applied yet: the range it was
   // picked over. When another range gets applied (also by browser back), it no longer counts.
@@ -36,14 +38,14 @@ export function DateRangePicker({ value, onChange }: DateRangePickerProps) {
         <CustomDates key={applied} from={value.from} to={value.to} onApply={handleDates} />
       )}
       <select
-        aria-label="Date range"
+        aria-label={t.filters.dateRange}
         className={styles.control}
         value={custom ? 'custom' : value.preset}
         onChange={(event) => handleSelect(event.target.value)}
       >
-        {Object.entries(datePresets).map(([preset, label]) => (
+        {datePresets.map((preset) => (
           <option key={preset} value={preset}>
-            {label}
+            {t.filters.presets[preset]}
           </option>
         ))}
       </select>
@@ -58,6 +60,7 @@ interface CustomDatesProps {
 }
 
 function CustomDates({ from, to, onApply }: CustomDatesProps) {
+  const { t } = useI18n();
   const [firstDay, setFirstDay] = useState(from);
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -68,7 +71,7 @@ function CustomDates({ from, to, onApply }: CustomDatesProps) {
   return (
     <form className={styles.dates} onSubmit={handleSubmit}>
       <input
-        aria-label="From"
+        aria-label={t.filters.from}
         className={styles.control}
         type="date"
         required
@@ -77,7 +80,7 @@ function CustomDates({ from, to, onApply }: CustomDatesProps) {
       />
       –{/* min: the browser refuses a last day before the first one. */}
       <input
-        aria-label="To"
+        aria-label={t.filters.to}
         className={styles.control}
         name="to"
         type="date"
@@ -86,7 +89,7 @@ function CustomDates({ from, to, onApply }: CustomDatesProps) {
         defaultValue={to}
       />
       <Button type="submit" variant="primary">
-        Apply dates
+        {t.filters.applyDates}
       </Button>
     </form>
   );

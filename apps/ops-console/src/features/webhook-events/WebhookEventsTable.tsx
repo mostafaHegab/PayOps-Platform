@@ -1,27 +1,28 @@
 import { Link, useLocation } from 'react-router';
 import { OperationBadge } from '../../components/ui/OperationBadge';
 import styles from '../../components/ui/Table.module.css';
-import { formatDateTime, formatMoney } from '../../lib/format';
+import { useI18n } from '../../i18n';
 import type { WebhookEvent } from './api';
 import { StatusBadge } from './StatusBadge';
 
 /** The list of events. Clicking a row opens that event's page. */
 export function WebhookEventsTable({ events }: { events: WebhookEvent[] }) {
+  const { t, formatDateTime, formatMoney } = useI18n();
   const { search } = useLocation();
   return (
     <div className={styles.scroll}>
       <table className={styles.table}>
         <thead>
           <tr>
-            <th>Received</th>
-            <th>Provider</th>
-            <th>Event ID</th>
-            <th>Merchant</th>
-            <th>Transaction</th>
-            <th>Operation</th>
-            <th>Status</th>
-            <th className={styles.amount}>Amount</th>
-            <th>Source</th>
+            <th>{t.fields.received}</th>
+            <th>{t.fields.provider}</th>
+            <th>{t.fields.eventId}</th>
+            <th>{t.fields.merchant}</th>
+            <th>{t.fields.transaction}</th>
+            <th>{t.fields.operation}</th>
+            <th>{t.fields.status}</th>
+            <th className={styles.amount}>{t.fields.amount}</th>
+            <th>{t.fields.source}</th>
           </tr>
         </thead>
         <tbody>
@@ -45,7 +46,7 @@ export function WebhookEventsTable({ events }: { events: WebhookEvent[] }) {
                 <StatusBadge status={event.status} />
               </td>
               <td className={styles.amount}>{formatMoney(event.amountMinor, event.currency)}</td>
-              <td>{event.source}</td>
+              <td>{t.sources[event.source] ?? event.source}</td>
             </tr>
           ))}
         </tbody>

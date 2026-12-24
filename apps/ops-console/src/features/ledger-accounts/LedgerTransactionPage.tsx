@@ -5,13 +5,14 @@ import cardStyles from '../../components/ui/Card.module.css';
 import { OperationBadge } from '../../components/ui/OperationBadge';
 import { Spinner } from '../../components/ui/Spinner';
 import { Toast } from '../../components/ui/Toast';
+import { useI18n } from '../../i18n';
 import { getErrorMessage } from '../../lib/api';
-import { formatDateTime, formatMoney } from '../../lib/format';
 import { getLedgerTransaction, type LedgerTransactionDetail } from './api';
 import { Postings } from './Postings';
 
 /** The page of one transaction, at /dashboard/ledger-accounts/transactions/:id. */
 export function LedgerTransactionPage() {
+  const { t, formatDateTime, formatMoney } = useI18n();
   // The :id part of the URL. The route always has one; '' only satisfies TypeScript.
   const { id = '' } = useParams();
   // Set by the link in the table; null when the page was opened from its URL.
@@ -32,7 +33,7 @@ export function LedgerTransactionPage() {
         to={state?.from?.path ?? '/ledger-accounts/transactions'}
         state={state?.from?.state}
       >
-        ← Back
+        {t.ledger.back}
       </Link>
 
       {!transaction && !error && <Spinner />}
@@ -46,31 +47,36 @@ export function LedgerTransactionPage() {
               <h1 className={cardStyles.amount}>
                 {formatMoney(transaction.amountMinor, transaction.currency)}
               </h1>
-              <p>Recorded {formatDateTime(transaction.createdAt)}</p>
+              <p>{t.ledger.recordedAt(formatDateTime(transaction.createdAt))}</p>
             </div>
           </header>
 
           <div className={cardStyles.grid}>
-            <Card icon="ledger" title="What changed" wide>
+            <Card icon="ledger" title={t.ledger.whatChanged} wide>
               <Postings postings={transaction.postings} currency={transaction.currency} />
             </Card>
 
-            <Card icon="card" title="Payment">
+            <Card icon="card" title={t.webhooks.payment}>
               <dl className={cardStyles.fields}>
-                <Field label="Merchant" value={transaction.merchantId} />
-                <Field label="Provider transaction ID" value={transaction.providerTransactionId} />
-                <Field label="Currency" value={transaction.currency} />
+                <Field label={t.fields.merchant} value={transaction.merchantId} />
+                <Field
+                  label={t.fields.providerTransactionId}
+                  value={transaction.providerTransactionId}
+                />
+                <Field label={t.fields.currency} value={transaction.currency} />
               </dl>
             </Card>
 
-            <Card icon="inbox" title="Event">
+            <Card icon="inbox" title={t.webhooks.event}>
               <dl className={cardStyles.fields}>
-                <Field label="Event ID" value={transaction.eventId} />
-                <Field label="Provider" value={transaction.provider} />
+                <Field label={t.fields.eventId} value={transaction.eventId} />
+                <Field label={t.fields.provider} value={transaction.provider} />
                 <Field
-                  label="Occurred"
+                  label={t.fields.occurred}
                   value={
-                    transaction.occurredAt ? formatDateTime(transaction.occurredAt) : 'Not sent'
+                    transaction.occurredAt
+                      ? formatDateTime(transaction.occurredAt)
+                      : t.common.notSent
                   }
                 />
               </dl>

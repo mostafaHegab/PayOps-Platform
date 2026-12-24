@@ -41,10 +41,15 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  margin-left: auto;
+  margin-inline-start: auto;
   color: var(--color-accent);
   font-weight: 600;
   text-decoration: none;
+}
+
+/* The arrow points forward: to the left in Arabic. */
+[dir='rtl'] .link svg {
+  transform: scaleX(-1);
 }
 
 .link:hover {

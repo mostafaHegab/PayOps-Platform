@@ -1,8 +1,9 @@
-/* Room on the left for the axis numbers and below for the dates. */
+/* Room at the start for the axis numbers and below for the dates. */
 .chart {
   position: relative;
   height: 180px;
-  margin: 12px 0 28px 40px;
+  margin-block: 12px 28px;
+  margin-inline-start: 40px;
   font-size: 12px;
 }
 
@@ -15,8 +16,8 @@
 
 .tick {
   position: absolute;
-  right: 100%;
-  margin-right: 8px;
+  inset-inline-end: 100%;
+  margin-inline-end: 8px;
   transform: translateY(-50%);
   font-variant-numeric: tabular-nums;
 }
@@ -99,7 +100,7 @@
 .details td {
   padding: 5px 8px;
   border-bottom: 1px solid var(--color-border);
-  text-align: left;
+  text-align: start;
 }
 
 .details th::first-letter {
@@ -108,5 +109,5 @@
 
 .details :is(th, td):last-child {
   font-variant-numeric: tabular-nums;
-  text-align: right;
+  text-align: end;
 }

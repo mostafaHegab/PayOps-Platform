@@ -10,6 +10,7 @@ from anthropic.types import MessageParam
 from pydantic import BaseModel, ValidationError
 
 from app.config import Settings
+from app.language import ARABIC_TERMS, DEFAULT_LANGUAGE, LANGUAGE_NAMES, Language
 
 logger = logging.getLogger(__name__)
 
@@ -24,6 +25,18 @@ TITLE_SYSTEM_PROMPT = (
     "Reply with only a short title for the conversation: at most 6 words, in the message's "
     "language, no quotes and no final punctuation."
 )
+# The chat's system prompt: only which language to answer in, and how to write Arabic. The
+# message decides, not the console's language: someone using the Arabic console can still ask
+# in English.
+ANSWER_SYSTEM_PROMPT = """\
+Answer in the language of the user's latest message, unless they ask for another one. If that \
+message has no clear language (only an id, a code, a number or a pasted log), answer in \
+{language}.
+
+When you answer in Arabic, write clear Modern Standard Arabic with the digits 0-9. Keep \
+identifiers, code, field names, status values and currency codes exactly as they are, in Latin \
+letters. {arabic_terms}\
+"""
 
 
 class ModelOutputError(Exception):
@@ -41,11 +54,16 @@ def _message_param(role: str, content: str) -> MessageParam:
     return {"role": "user", "content": content}
 
 
+def _answer_system_prompt(language: Language) -> str:
+    """ANSWER_SYSTEM_PROMPT with the language to fall back to and the Arabic terms."""
+    return ANSWER_SYSTEM_PROMPT.format(language=LANGUAGE_NAMES[language], arabic_terms=ARABIC_TERMS)
+
+
 def _clean_title(text: str) -> str:
     """First line only, without surrounding quotes or a final period, cut to TITLE_MAX_LENGTH."""
     lines = text.strip().splitlines()
     first = lines[0] if lines else ""
-    title = first.strip().strip("\"'`*#").strip().rstrip(".")
+    title = first.strip().rstrip(".").strip("\"'`*#«»“”").strip().rstrip(".")
     return title[:TITLE_MAX_LENGTH].strip()
 
 
@@ -85,22 +103,31 @@ class Copilot:
         )
         return cls(client, settings)
 
-    async def answer(self, history: Sequence[tuple[str, str]], message: str) -> str:
+    async def answer(
+        self,
+        history: Sequence[tuple[str, str]],
+        message: str,
+        language: Language = DEFAULT_LANGUAGE,
+    ) -> str:
         """Send the conversation so far and the new message to the model; return its answer.
 
         :param history: Earlier messages as (role, content), oldest first, alternating
             user/assistant and starting with user; empty for a new conversation.
         :param message: The user's new message.
+        :param language: The console's language: used when the message has no clear one.
         :returns: The text blocks of the response, joined.
         :raises anthropic.AnthropicError: The call failed (timeout, connection, HTTP status,
             missing credentials).
         """
         messages = [_message_param(role, content) for role, content in history]
         messages.append({"role": "user", "content": message})
-        return await self._complete(messages)
+        return await self._complete(messages, system=_answer_system_prompt(language))
 
     async def stream_answer(
-        self, history: Sequence[tuple[str, str]], message: str
+        self,
+        history: Sequence[tuple[str, str]],
+        message: str,
+        language: Language = DEFAULT_LANGUAGE,
     ) -> AsyncIterator[str]:
         """Like answer(), but yields the answer's text as the model writes it.
 
@@ -114,6 +141,7 @@ class Copilot:
 
         :param history: As for answer().
         :param message: As for answer().
+        :param language: As for answer().
         :returns: The text pieces, in order; joined, they are the whole answer.
         :raises StreamTimeoutError: The model went quiet, or the answer took too long.
         :raises anthropic.AnthropicError: The call failed, before or during the stream.
@@ -127,6 +155,7 @@ class Copilot:
         async with self._client.messages.stream(
             model=self._settings.anthropic_model,
             max_tokens=self._settings.anthropic_max_tokens,
+            system=_answer_system_prompt(language),
             messages=messages,
             output_config={"effort": "low"},
         ) as stream:

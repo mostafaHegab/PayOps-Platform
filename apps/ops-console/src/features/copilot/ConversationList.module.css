@@ -44,7 +44,7 @@
 .actions {
   display: flex;
   gap: 2px;
-  padding-right: 4px;
+  padding-inline-end: 4px;
   opacity: 0;
 }
 

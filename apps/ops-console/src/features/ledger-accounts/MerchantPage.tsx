@@ -6,6 +6,7 @@ import { FilterMenu } from '../../components/filters/FilterMenu';
 import { Button } from '../../components/ui/Button';
 import cardStyles from '../../components/ui/Card.module.css';
 import { PageHeader } from '../../components/ui/PageHeader';
+import { useI18n } from '../../i18n';
 import { readDateRange, toTimes } from '../../lib/dateRange';
 import { useUrlFilters } from '../../lib/useUrlFilters';
 import { ledgerCurrencies, ledgerOperations } from './accounts';
@@ -17,6 +18,7 @@ import { MerchantBalances } from './MerchantBalances';
  * balances and its transactions. The filters are for the transactions.
  */
 export function MerchantPage() {
+  const { t } = useI18n();
   // The :merchantId part of the URL. The route always has one; '' only satisfies TypeScript.
   const { merchantId = '' } = useParams();
   // Set by the link in the table; null when the page was opened from its URL.
@@ -32,32 +34,33 @@ export function MerchantPage() {
   return (
     <>
       <Link className={cardStyles.back} to={`/ledger-accounts/merchants${state?.search ?? ''}`}>
-        ← Back to merchants
+        {t.ledger.backToMerchants}
       </Link>
 
-      <PageHeader title={merchantId} description="The merchant's balances and transactions.">
+      <PageHeader title={merchantId} description={t.ledger.merchantDescription}>
         <DateRangePicker value={range} onChange={update} />
         <FilterMenu count={Object.values(menuFilters).filter(Boolean).length} onApply={update}>
           <SelectField
-            label="Operation"
+            label={t.fields.operation}
             name="operation"
             value={params.get('operation')}
             options={ledgerOperations}
+            labels={t.operations}
           />
           <SelectField
-            label="Currency"
+            label={t.fields.currency}
             name="currency"
             value={params.get('currency')}
             options={ledgerCurrencies}
           />
         </FilterMenu>
-        <Button onClick={() => update({})}>Refresh</Button>
+        <Button onClick={() => update({})}>{t.common.refresh}</Button>
       </PageHeader>
 
       {/* A new key, after a filter or Refresh, makes both load again. */}
       <Fragment key={key}>
         <MerchantBalances merchantId={merchantId} />
-        <h2>Transactions</h2>
+        <h2>{t.ledger.transactionsTitle}</h2>
         <LedgerTransactionsResults
           initialFilters={{
             ...menuFilters,

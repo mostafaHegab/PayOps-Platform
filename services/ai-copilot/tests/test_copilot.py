@@ -5,10 +5,17 @@ from typing import cast
 import anthropic
 import httpx2
 import pytest
-from anthropic import AsyncAnthropic, omit
+from anthropic import AsyncAnthropic
 
 from app.config import Settings
-from app.copilot import TITLE_MAX_LENGTH, TITLE_SYSTEM_PROMPT, Copilot, StreamTimeoutError
+from app.copilot import (
+    ANSWER_SYSTEM_PROMPT,
+    TITLE_MAX_LENGTH,
+    TITLE_SYSTEM_PROMPT,
+    Copilot,
+    StreamTimeoutError,
+)
+from app.language import ARABIC_TERMS, LANGUAGE_NAMES, Language
 
 
 class FakeMessages:
@@ -39,7 +46,26 @@ def test_sends_the_message_with_the_configured_model() -> None:
     assert call["model"] == "claude-opus-5-5"
     assert call["max_tokens"] == 1000
     assert call["messages"] == [{"role": "user", "content": "What is the capital of France?"}]
-    assert "system" not in call or call["system"] is omit
+
+
+@pytest.mark.parametrize("language", ["en", "ar"])
+def test_the_system_prompt_names_the_language_to_fall_back_to(language: Language) -> None:
+    expected = ANSWER_SYSTEM_PROMPT.format(
+        language=LANGUAGE_NAMES[language], arabic_terms=ARABIC_TERMS
+    )
+    assert "السجل المالي" in expected
+    copilot, messages = _copilot(SimpleNamespace(type="text", text="ok"))
+    streaming, streamed = _streaming([])
+
+    async def ask() -> None:
+        await copilot.answer([], "evt_1001", language)
+        async for _ in streaming.stream_answer([], "evt_1001", language):
+            pass
+
+    asyncio.run(ask())
+
+    assert messages.calls[0]["system"] == expected
+    assert streamed.calls[0]["system"] == expected
 
 
 def test_sends_the_history_before_the_new_message() -> None:
@@ -72,11 +98,12 @@ def test_title_wraps_the_message_as_data() -> None:
     ("text", "title"),
     [
         ('"Card decline codes."', "Card decline codes"),
+        ("«مواعيد الاسترداد».", "مواعيد الاسترداد"),
         ("**Refund timing**\nSome explanation", "Refund timing"),
         ("x" * 200, "x" * TITLE_MAX_LENGTH),
         ("", ""),
     ],
-    ids=["quotes and period", "first line only", "too long", "empty"],
+    ids=["quotes and period", "arabic quotes", "first line only", "too long", "empty"],
 )
 def test_title_is_cleaned(text: str, title: str) -> None:
     copilot, _ = _copilot(SimpleNamespace(type="text", text=text))

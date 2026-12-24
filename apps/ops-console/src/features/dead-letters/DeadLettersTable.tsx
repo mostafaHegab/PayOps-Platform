@@ -1,23 +1,24 @@
 import { Link, useLocation } from 'react-router';
 import tableStyles from '../../components/ui/Table.module.css';
-import { formatDateTime } from '../../lib/format';
+import { useI18n } from '../../i18n';
 import type { DeadLetter } from './api';
 import { DeadLetterStatusBadge } from './DeadLetterStatusBadge';
 
 /** The list of dead letters. Clicking a row opens that message's page. */
 export function DeadLettersTable({ deadLetters }: { deadLetters: DeadLetter[] }) {
+  const { t, formatDateTime } = useI18n();
   const { search } = useLocation();
   return (
     <div className={tableStyles.scroll}>
       <table className={tableStyles.table}>
         <thead>
           <tr>
-            <th>Failed</th>
-            <th>Status</th>
-            <th>Message ID</th>
-            <th>Reason</th>
-            <th>Attempts</th>
-            <th>Last error</th>
+            <th>{t.deadLetters.failed}</th>
+            <th>{t.fields.status}</th>
+            <th>{t.fields.messageId}</th>
+            <th>{t.fields.reason}</th>
+            <th>{t.fields.attempts}</th>
+            <th>{t.fields.lastError}</th>
           </tr>
         </thead>
         <tbody>
@@ -35,7 +36,7 @@ export function DeadLettersTable({ deadLetters }: { deadLetters: DeadLetter[] })
                   to={`/ledger-accounts/dead-letter/${letter.id}`}
                   state={{ search }}
                 >
-                  {letter.messageId ?? 'No message ID'}
+                  {letter.messageId ?? t.deadLetters.noMessageId}
                 </Link>
               </td>
               <td>{letter.reason}</td>

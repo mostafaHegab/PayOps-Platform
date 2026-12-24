@@ -4,18 +4,13 @@ import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { Icon } from '../../components/ui/Icon';
 import { InfiniteScrollTrigger } from '../../components/ui/InfiniteScrollTrigger';
 import { Spinner } from '../../components/ui/Spinner';
+import { useI18n } from '../../i18n';
+import { getTextDirection } from '../../lib/textDirection';
 import { MAX_TITLE_LENGTH, type Conversation } from './api';
 import type { ConversationList as List } from './useConversationList';
 import styles from './ConversationList.module.css';
 
-const time = new Intl.DateTimeFormat('en-US', { timeStyle: 'short' });
-const date = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' });
-
-/** "3:57 PM" for today, "Dec 10, 2026" before. */
-function formatWhen(iso: string): string {
-  const at = new Date(iso);
-  return at.toDateString() === new Date().toDateString() ? time.format(at) : date.format(at);
-}
+const isToday = (iso: string) => new Date(iso).toDateString() === new Date().toDateString();
 
 interface ConversationListProps {
   list: List;
@@ -41,6 +36,7 @@ export function ConversationList({
   onRename,
   onDelete,
 }: ConversationListProps) {
+  const { t, formatDate, formatTime } = useI18n();
   const scroller = useRef<HTMLElement>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [toDelete, setToDelete] = useState<Conversation | null>(null);
@@ -67,7 +63,7 @@ export function ConversationList({
   }
 
   return (
-    <nav ref={scroller} className={styles.list} aria-label="Conversations">
+    <nav ref={scroller} className={styles.list} aria-label={t.copilot.conversations}>
       {list.items.map((conversation) => {
         const locked = conversation.id === busyId || conversation.id === workingId;
         const active = conversation.id === activeId;
@@ -81,9 +77,14 @@ export function ConversationList({
               />
             ) : (
               <NavLink to={`/copilot/${conversation.id}`} className={styles.item}>
-                <span className={styles.title}>{conversation.title}</span>
+                <span className={styles.title} dir={getTextDirection(conversation.title)}>
+                  {conversation.title}
+                </span>
                 <time className={styles.when} dateTime={conversation.lastMessageAt}>
-                  {formatWhen(conversation.lastMessageAt)}
+                  {/* "3:57 PM" for today, "Dec 10, 2026" before. */}
+                  {isToday(conversation.lastMessageAt)
+                    ? formatTime(conversation.lastMessageAt)
+                    : formatDate(conversation.lastMessageAt)}
                 </time>
               </NavLink>
             )}
@@ -92,8 +93,8 @@ export function ConversationList({
                 <button
                   type="button"
                   className={styles.action}
-                  aria-label={`Rename ${conversation.title}`}
-                  title="Rename"
+                  aria-label={t.copilot.renameTitle(conversation.title)}
+                  title={t.copilot.rename}
                   disabled={locked}
                   onClick={() => setEditingId(conversation.id)}
                 >
@@ -102,8 +103,8 @@ export function ConversationList({
                 <button
                   type="button"
                   className={styles.action}
-                  aria-label={`Delete ${conversation.title}`}
-                  title="Delete"
+                  aria-label={t.copilot.deleteTitle(conversation.title)}
+                  title={t.common.delete}
                   disabled={locked}
                   onClick={() => setToDelete(conversation)}
                 >
@@ -114,8 +115,10 @@ export function ConversationList({
           </div>
         );
       })}
-      {empty && <p className={styles.note}>No conversations yet.</p>}
-      {list.error && <p className={styles.note}>Couldn't load conversations: {list.error}</p>}
+      {empty && <p className={styles.note}>{t.copilot.noConversations}</p>}
+      {list.error && (
+        <p className={styles.note}>{t.copilot.couldNotLoadConversations(list.error)}</p>
+      )}
       {list.loading && <Spinner />}
       <InfiniteScrollTrigger
         root={scroller}
@@ -125,9 +128,9 @@ export function ConversationList({
 
       {toDelete && (
         <ConfirmDialog
-          title="Delete this conversation?"
-          message={`"${toDelete.title}" and all its messages will be deleted. This can't be undone.`}
-          confirmLabel="Delete"
+          title={t.copilot.deleteQuestion}
+          message={t.copilot.deleteWarning(toDelete.title)}
+          confirmLabel={t.common.delete}
           danger
           onConfirm={() => void confirmDelete(toDelete)}
           onClose={() => setToDelete(null)}
@@ -150,6 +153,7 @@ function TitleField({
   saving: boolean;
   onDone: (title: string | null) => void;
 }) {
+  const { t } = useI18n();
   const [value, setValue] = useState(title);
   // Enter saves, then the box is disabled and loses focus, which would save a second time.
   const done = useRef(false);
@@ -175,7 +179,8 @@ function TitleField({
   return (
     <input
       className={styles.titleInput}
-      aria-label="Conversation title"
+      aria-label={t.copilot.conversationTitle}
+      dir={getTextDirection(value)}
       maxLength={MAX_TITLE_LENGTH}
       value={value}
       disabled={saving}

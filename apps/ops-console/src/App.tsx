@@ -12,6 +12,11 @@ import { ServicesHealthPage } from './features/services-health/ServicesHealthPag
 import { PublishEventPage } from './features/webhook-events/PublishEventPage';
 import { WebhookEventPage } from './features/webhook-events/WebhookEventPage';
 import { WebhookEventsPage } from './features/webhook-events/WebhookEventsPage';
+import { useI18n } from './i18n';
+
+function PageNotFound() {
+  return <h1>{useI18n().t.common.pageNotFound}</h1>;
+}
 
 /**
  * The dashboard app: its routes, all shown inside the dashboard layout.
@@ -42,7 +47,7 @@ export default function App() {
           <Route path="copilot" element={<CopilotPage />} />
           <Route path="copilot/:conversationId" element={<CopilotPage />} />
           <Route path="services-health" element={<ServicesHealthPage />} />
-          <Route path="*" element={<h1>Page not found</h1>} />
+          <Route path="*" element={<PageNotFound />} />
         </Route>
       </Routes>
     </BrowserRouter>

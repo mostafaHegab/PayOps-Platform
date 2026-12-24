@@ -1,6 +1,5 @@
 import { Badge } from '../../components/ui/Badge';
-import { formatMoney } from '../../lib/format';
-import { accountNames, describePosting } from './accounts';
+import { useI18n } from '../../i18n';
 import type { LedgerPosting } from './api';
 import styles from './Postings.module.css';
 
@@ -11,6 +10,7 @@ interface PostingsProps {
 
 /** What a transaction did to each account, and a check that both sides are equal. */
 export function Postings({ postings, currency }: PostingsProps) {
+  const { t, formatMoney } = useI18n();
   // Whole minor units, so the sums are exact.
   let debits = 0;
   let credits = 0;
@@ -30,24 +30,24 @@ export function Postings({ postings, currency }: PostingsProps) {
           return (
             <li key={id} className={`${styles.posting} ${debit ? styles.debit : styles.credit}`}>
               <p className={styles.account}>
-                {accountNames[accountType]}
-                <Badge tone={debit ? 'blue' : 'violet'} text={debit ? 'debit' : 'credit'} />
+                {t.ledger.accountNames[accountType]}
+                <Badge
+                  tone={debit ? 'blue' : 'violet'}
+                  text={debit ? t.ledger.debit : t.ledger.credit}
+                />
               </p>
               <p className={styles.amount}>{formatMoney(Math.abs(amountMinor), currency)}</p>
-              <p>{describePosting(accountType, amountMinor)}</p>
+              <p>{t.ledger.describePosting(accountType, amountMinor)}</p>
             </li>
           );
         })}
       </ul>
       {debits === credits ? (
-        <p className={styles.balanced}>
-          ✓ Balanced: debits and credits are both {formatMoney(debits, currency)}
-        </p>
+        <p className={styles.balanced}>{t.ledger.balanced(formatMoney(debits, currency))}</p>
       ) : (
         // The database refuses such a transaction, so this would be a bug worth seeing.
         <p className={styles.unbalanced}>
-          Not balanced: {formatMoney(debits, currency)} debit, {formatMoney(credits, currency)}{' '}
-          credit
+          {t.ledger.notBalanced(formatMoney(debits, currency), formatMoney(credits, currency))}
         </p>
       )}
     </>

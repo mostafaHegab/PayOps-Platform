@@ -1,19 +1,8 @@
 import { NavLink } from 'react-router';
+import { useI18n } from '../../i18n';
 import { Icon, type IconName } from '../ui/Icon';
 import styles from './Sidebar.module.css';
 import { SidebarGroup } from './SidebarGroup';
-
-// Paths are relative to the router's basename, /dashboard (App.tsx).
-const links: { label: string; to: string; icon: IconName }[] = [
-  { label: 'Home', to: '/', icon: 'home' },
-  { label: 'Webhook Events', to: '/webhook-events', icon: 'inbox' },
-];
-
-const ledgerLinks = [
-  { label: 'Merchants', to: '/ledger-accounts/merchants' },
-  { label: 'Transactions', to: '/ledger-accounts/transactions' },
-  { label: 'Dead Letter', to: '/ledger-accounts/dead-letter' },
-];
 
 interface SidebarProps {
   id: string;
@@ -27,11 +16,23 @@ interface SidebarProps {
  * it both ways (Sidebar.module.css).
  */
 export function Sidebar({ id, open, onNavigate }: SidebarProps) {
+  const t = useI18n().t.layout;
+  // Paths are relative to the router's basename, /dashboard (App.tsx).
+  const links: { label: string; to: string; icon: IconName }[] = [
+    { label: t.home, to: '/', icon: 'home' },
+    { label: t.webhookEvents, to: '/webhook-events', icon: 'inbox' },
+  ];
+  const ledgerLinks = [
+    { label: t.merchants, to: '/ledger-accounts/merchants' },
+    { label: t.transactions, to: '/ledger-accounts/transactions' },
+    { label: t.deadLetter, to: '/ledger-accounts/dead-letter' },
+  ];
+
   return (
     <nav
       id={id}
       className={open ? styles.sidebar : `${styles.sidebar} ${styles.closed}`}
-      aria-label="Main"
+      aria-label={t.mainNavigation}
     >
       <ul className={styles.links}>
         {links.map((link) => (
@@ -46,7 +47,7 @@ export function Sidebar({ id, open, onNavigate }: SidebarProps) {
         ))}
         <li>
           <SidebarGroup
-            label="Ledger Accounts"
+            label={t.ledgerAccounts}
             icon="ledger"
             basePath="/ledger-accounts"
             links={ledgerLinks}
@@ -56,13 +57,13 @@ export function Sidebar({ id, open, onNavigate }: SidebarProps) {
         <li>
           <NavLink className={styles.link} to="/copilot" onClick={onNavigate}>
             <Icon name="chat" />
-            AI Copilot
+            {t.copilot}
           </NavLink>
         </li>
         <li>
           <NavLink className={styles.link} to="/services-health" onClick={onNavigate}>
             <Icon name="pulse" />
-            Services Health
+            {t.servicesHealth}
           </NavLink>
         </li>
       </ul>

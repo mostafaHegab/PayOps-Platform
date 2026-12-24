@@ -4,11 +4,11 @@ import styles from './PageHeader.module.css';
 interface PageHeaderProps {
   title: string;
   description: string;
-  /** The toolbar, at the top right (below the title on narrow screens). */
+  /** The toolbar, at the end of the row (below the title on narrow screens). */
   children: ReactNode;
 }
 
-/** The top of a page: its title on the left, its filters and buttons on the right. */
+/** The top of a page: its title, then its filters and buttons at the other end. */
 export function PageHeader({ title, description, children }: PageHeaderProps) {
   return (
     <div className={styles.header}>

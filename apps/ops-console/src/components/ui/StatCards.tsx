@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { useI18n } from '../../i18n';
 import styles from './StatCards.module.css';
 
 /** A row of statistics: StatCard elements. */
@@ -28,5 +29,6 @@ export function StatCard({ label, tone, value, note }: StatCardProps) {
 
 /** Shown in place of the cards when their request failed. */
 export function StatsError({ message }: { message: string }) {
-  return <p className={styles.error}>Could not load the statistics: {message}</p>;
+  const { t } = useI18n();
+  return <p className={styles.error}>{t.common.couldNotLoadStats(message)}</p>;
 }

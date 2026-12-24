@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Button } from '../../components/ui/Button';
 import { Spinner } from '../../components/ui/Spinner';
 import { Toast } from '../../components/ui/Toast';
+import { useI18n } from '../../i18n';
 import { getErrorMessage } from '../../lib/api';
 import { getLedgerTransactions, type LedgerFilters, type LedgerTransaction } from './api';
 import styles from './ledger.module.css';
@@ -21,6 +22,7 @@ export function LedgerTransactionsResults({
   initialFilters,
   showMerchant,
 }: LedgerTransactionsResultsProps) {
+  const { t } = useI18n();
   // Kept in state: the page builds a new object on every render, and the effect below would
   // take each one for a change.
   const [filters] = useState(initialFilters);
@@ -65,16 +67,16 @@ export function LedgerTransactionsResults({
         // Closable only when there are rows: otherwise the page would say nothing was found.
         <Toast
           kind="error"
-          message={`Could not load the transactions: ${error}`}
+          message={t.ledger.couldNotLoadTransactions(error)}
           onClose={hasRows ? () => setError(null) : undefined}
         />
       )}
-      {!loading && !error && !hasRows && <p>No transactions found for these dates and filters.</p>}
+      {!loading && !error && !hasRows && <p>{t.ledger.noTransactions}</p>}
 
       {nextCursor && (
         <div className={styles.footer}>
           <Button disabled={loading} onClick={() => void loadMore(nextCursor)}>
-            Load more
+            {t.common.loadMore}
           </Button>
         </div>
       )}

@@ -1,3 +1,4 @@
+import { useI18n } from '../../i18n';
 import { Badge, type Tone } from './Badge';
 
 const operationTones: Record<string, Tone> = {
@@ -11,5 +12,8 @@ const operationTones: Record<string, Tone> = {
 
 /** What the provider did. An operation we don't know yet is shown in grey. */
 export function OperationBadge({ operation }: { operation: string }) {
-  return <Badge tone={operationTones[operation] ?? 'grey'} text={operation} />;
+  const { t } = useI18n();
+  return (
+    <Badge tone={operationTones[operation] ?? 'grey'} text={t.operations[operation] ?? operation} />
+  );
 }

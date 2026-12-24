@@ -44,13 +44,18 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  border-left: 5px solid var(--tone, var(--color-accent));
+  border-inline-start: 5px solid var(--tone, var(--color-accent));
   background: linear-gradient(
-    110deg,
+    var(--summary-angle, 110deg),
     color-mix(in srgb, var(--tone, var(--color-accent)) 18%, var(--color-surface)),
     var(--color-surface) 65%
   );
   font-size: 14px;
+}
+
+/* The gradient starts at the coloured border, which is on the right in Arabic. */
+[dir='rtl'] .summary {
+  --summary-angle: 250deg;
 }
 
 .amount {
@@ -102,7 +107,7 @@
   margin: 0;
   color: var(--color-heading);
   font-weight: 500;
-  text-align: right;
+  text-align: end;
   overflow-wrap: anywhere;
 }
 
@@ -114,6 +119,8 @@
   background: var(--color-bg);
   color: var(--color-heading);
   font-size: 13px;
+  direction: ltr; /* code is written from left to right on an Arabic page too */
+  text-align: left;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

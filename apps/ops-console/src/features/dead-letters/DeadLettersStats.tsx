@@ -1,21 +1,22 @@
 import { useEffect, useState } from 'react';
 import { StatCard, StatCards, StatsError } from '../../components/ui/StatCards';
+import { useI18n } from '../../i18n';
 import { getErrorMessage } from '../../lib/api';
 import { getDeadLetterStats, type DeadLetterFilters, type DeadLetterStats } from './api';
 
+// label and note: the texts' names in the dictionary (t.deadLetters).
 const cards = [
-  { name: 'total', label: 'Total messages', tone: 'blue', note: '' },
-  { name: 'pending', label: 'Pending', tone: 'amber', note: 'Waiting for a decision' },
-  { name: 'requeued', label: 'Requeued', tone: 'teal', note: 'Sent back to the queue' },
+  { name: 'total', label: 'totalMessages', tone: 'blue', note: null },
+  { name: 'pending', label: 'pending', tone: 'amber', note: 'pendingNote' },
+  { name: 'requeued', label: 'requeued', tone: 'teal', note: 'requeuedNote' },
 ] as const;
-
-const number = new Intl.NumberFormat('en-US');
 
 /**
  * One card per status, counting every dead letter that matches the filters, not only the rows
  * loaded below. It has its own request, so a failed count doesn't hide the list.
  */
 export function DeadLettersStats({ filters }: { filters: DeadLetterFilters }) {
+  const { t, formatNumber } = useI18n();
   const [stats, setStats] = useState<DeadLetterStats | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -34,10 +35,10 @@ export function DeadLettersStats({ filters }: { filters: DeadLetterFilters }) {
       {cards.map(({ name, label, tone, note }) => (
         <StatCard
           key={name}
-          label={label}
+          label={t.deadLetters[label]}
           tone={tone}
-          value={stats ? number.format(stats[name]) : '…'}
-          note={note}
+          value={stats ? formatNumber(stats[name]) : '…'}
+          note={note && t.deadLetters[note]}
         />
       ))}
     </StatCards>

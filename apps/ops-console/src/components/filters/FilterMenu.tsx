@@ -1,4 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
+import { useI18n } from '../../i18n';
 import { Button } from '../ui/Button';
 import styles from './filters.module.css';
 
@@ -13,6 +14,7 @@ interface FilterMenuProps {
 
 /** The Filters button, and the panel it opens. Nothing is sent until Apply (or Enter). */
 export function FilterMenu({ count, onApply, children }: FilterMenuProps) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -37,7 +39,8 @@ export function FilterMenu({ count, onApply, children }: FilterMenuProps) {
   return (
     <div onKeyDown={(event) => event.key === 'Escape' && setOpen(false)}>
       <Button aria-expanded={open} onClick={() => setOpen(!open)}>
-        Filters{count > 0 && ` (${count})`}
+        {t.filters.title}
+        {count > 0 && ` (${count})`}
       </Button>
       {open && (
         <>
@@ -46,9 +49,9 @@ export function FilterMenu({ count, onApply, children }: FilterMenuProps) {
           <form className={styles.panel} onSubmit={handleSubmit} onReset={handleClear}>
             {children}
             <div className={styles.actions}>
-              <Button type="reset">Clear</Button>
+              <Button type="reset">{t.filters.clear}</Button>
               <Button type="submit" variant="primary">
-                Apply
+                {t.filters.apply}
               </Button>
             </div>
           </form>

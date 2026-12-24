@@ -179,6 +179,19 @@ def test_classify_sends_only_the_facts_as_tagged_data() -> None:
     assert "4111" not in content
 
 
+def test_classify_asks_for_an_arabic_summary() -> None:
+    record = DeadLetterRecord(
+        id=uuid.uuid4(), sourceQueue="q", reason="rejected", attempts=None, body="x"
+    )
+    classifier, copilot = _classifier(record)
+
+    asyncio.run(classifier.classify(record.id, "ar"))
+
+    task = copilot.calls[0][1].split("</dead_letter>")[1]
+    assert task.startswith(f"\n\n{CLASSIFY_TASK} Write the summary in Arabic")
+    assert "السجل المالي" in task
+
+
 def test_an_unknown_dead_letter_does_not_call_the_model() -> None:
     classifier, copilot = _classifier(None)
 

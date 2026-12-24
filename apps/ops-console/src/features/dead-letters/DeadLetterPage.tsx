@@ -6,8 +6,8 @@ import cardStyles from '../../components/ui/Card.module.css';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { Spinner } from '../../components/ui/Spinner';
 import { Toast } from '../../components/ui/Toast';
+import { useI18n } from '../../i18n';
 import { getErrorMessage } from '../../lib/api';
-import { formatDateTime } from '../../lib/format';
 import { deleteDeadLetter, getDeadLetter, requeueDeadLetter, type DeadLetterDetail } from './api';
 import styles from './deadLetters.module.css';
 import { DeadLetterClassificationCard } from './DeadLetterClassificationCard';
@@ -18,6 +18,7 @@ import { DeadLetterStatusBadge } from './DeadLetterStatusBadge';
  * the message itself, the AI Copilot's classification, requeue and delete.
  */
 export function DeadLetterPage() {
+  const { t, formatDateTime } = useI18n();
   // The :id part of the URL. The route always has one; '' only satisfies TypeScript.
   const { id = '' } = useParams();
   // Set by the link in the table; null when the page was opened from its URL.
@@ -44,7 +45,7 @@ export function DeadLetterPage() {
       await requeueDeadLetter(id);
       // Shown without loading it again: the browser's time is close enough to the server's.
       setLetter({ ...current, status: 'requeued', requeuedAt: new Date().toISOString() });
-      setMessage('Sent back to the queue. If it fails again, it returns as a new dead letter.');
+      setMessage(t.deadLetters.requeuedMessage);
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
@@ -69,7 +70,7 @@ export function DeadLetterPage() {
   return (
     <>
       <Link className={cardStyles.back} to={listUrl}>
-        ← Back to dead letters
+        {t.deadLetters.back}
       </Link>
 
       {!letter && !error && <Spinner />}
@@ -79,12 +80,12 @@ export function DeadLetterPage() {
           <header className={`${cardStyles.card} ${cardStyles.summary} ${styles[letter.status]}`}>
             <div>
               <DeadLetterStatusBadge status={letter.status} />
-              <h1 className={styles.heading}>{letter.messageId ?? 'No message ID'}</h1>
-              <p>Failed {formatDateTime(letter.deadLetteredAt)}</p>
+              <h1 className={styles.heading}>{letter.messageId ?? t.deadLetters.noMessageId}</h1>
+              <p>{t.deadLetters.failedAt(formatDateTime(letter.deadLetteredAt))}</p>
             </div>
             <div className={styles.actions}>
               <Button disabled={running !== null} onClick={() => setConfirming('delete')}>
-                {running === 'delete' ? 'Deleting…' : 'Delete message'}
+                {running === 'delete' ? t.deadLetters.deleting : t.deadLetters.deleteMessage}
               </Button>
               {letter.status === 'pending' && (
                 <Button
@@ -92,22 +93,32 @@ export function DeadLetterPage() {
                   disabled={running !== null}
                   onClick={() => setConfirming('requeue')}
                 >
-                  {running === 'requeue' ? 'Sending…' : 'Requeue message'}
+                  {running === 'requeue' ? t.deadLetters.sending : t.deadLetters.requeueMessage}
                 </Button>
               )}
             </div>
           </header>
 
           <div className={cardStyles.grid}>
-            <Card icon="inbox" title="Failure" wide>
+            <Card icon="inbox" title={t.deadLetters.failure} wide>
               <dl className={cardStyles.fields}>
-                <Field label="Last error" value={letter.lastError ?? 'Not recorded'} />
-                <Field label="Reason" value={letter.reason} />
-                <Field label="Attempts" value={String(letter.attempts ?? 'Not recorded')} />
-                <Field label="Queue" value={letter.sourceQueue} />
                 <Field
-                  label="Requeued"
-                  value={letter.requeuedAt ? formatDateTime(letter.requeuedAt) : 'No'}
+                  label={t.fields.lastError}
+                  value={letter.lastError ?? t.deadLetters.notRecorded}
+                />
+                <Field label={t.fields.reason} value={letter.reason} />
+                <Field
+                  label={t.fields.attempts}
+                  value={String(letter.attempts ?? t.deadLetters.notRecorded)}
+                />
+                <Field label={t.deadLetters.queue} value={letter.sourceQueue} />
+                <Field
+                  label={t.deadLetters.requeuedAt}
+                  value={
+                    letter.requeuedAt
+                      ? formatDateTime(letter.requeuedAt)
+                      : t.deadLetters.notRequeued
+                  }
                 />
               </dl>
             </Card>
@@ -115,11 +126,11 @@ export function DeadLetterPage() {
             {/* key: a fresh card (no old result) if the page moves to another dead letter. */}
             <DeadLetterClassificationCard key={letter.id} id={letter.id} />
 
-            <Card icon="code" title="Body" wide>
+            <Card icon="code" title={t.deadLetters.body} wide>
               <pre className={cardStyles.code}>{formatBody(letter.body)}</pre>
             </Card>
 
-            <Card icon="code" title="Headers" wide>
+            <Card icon="code" title={t.deadLetters.headers} wide>
               <pre className={cardStyles.code}>{JSON.stringify(letter.headers, null, 2)}</pre>
             </Card>
           </div>
@@ -130,9 +141,9 @@ export function DeadLetterPage() {
 
       {confirming === 'requeue' && letter && (
         <ConfirmDialog
-          title="Requeue this message?"
-          message="It will be sent back to the queue for another try. Fix the cause first, or it will fail again. If the ledger already recorded it, nothing is posted twice."
-          confirmLabel="Requeue"
+          title={t.deadLetters.requeueTitle}
+          message={t.deadLetters.requeueWarning}
+          confirmLabel={t.deadLetters.requeueConfirm}
           onConfirm={() => void handleRequeue(letter)}
           onClose={() => setConfirming(null)}
         />
@@ -140,13 +151,13 @@ export function DeadLetterPage() {
 
       {confirming === 'delete' && letter && (
         <ConfirmDialog
-          title="Delete this message?"
+          title={t.deadLetters.deleteTitle}
           message={
             letter.status === 'pending'
-              ? "It can't be undone. This message was not processed, so the ledger may be missing its transaction."
-              : "It can't be undone. Only this record is deleted: the message already went back to the queue."
+              ? t.deadLetters.deletePendingWarning
+              : t.deadLetters.deleteRequeuedWarning
           }
-          confirmLabel="Delete"
+          confirmLabel={t.common.delete}
           danger
           onConfirm={() => void handleDelete()}
           onClose={() => setConfirming(null)}

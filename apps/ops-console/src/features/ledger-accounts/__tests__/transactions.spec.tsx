@@ -2,7 +2,7 @@ import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { describeBalance, describePosting } from '../accounts';
+import { en } from '../../../i18n/en';
 import * as api from '../api';
 import { LedgerTransactionPage } from '../LedgerTransactionPage';
 import { LedgerTransactionsPage } from '../LedgerTransactionsPage';
@@ -73,7 +73,7 @@ it.each([
   ['merchant_payable', 100, 'The merchant owes us'],
   ['merchant_payable', 0, 'Nothing is owed'],
 ] as const)('describes a %s balance of %i', (type, balance, expected) => {
-  expect(describeBalance(type, balance)).toBe(expected);
+  expect(en.ledger.describeBalance(type, balance)).toBe(expected);
 });
 
 it.each([
@@ -83,7 +83,7 @@ it.each([
   ['merchant_payable', 100, 'We owe the merchant less'],
   ['provider_clearing', -100, 'The provider owes us less'],
 ] as const)('describes a %s posting of %i', (type, amount, expected) => {
-  expect(describePosting(type, amount)).toBe(expected);
+  expect(en.ledger.describePosting(type, amount)).toBe(expected);
 });
 
 it("opens on today's transactions of every merchant", async () => {

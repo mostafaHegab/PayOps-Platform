@@ -1,5 +1,7 @@
+import { useI18n } from '../../i18n';
 import { Icon } from '../ui/Icon';
 import styles from './Header.module.css';
+import { LanguageToggle } from './LanguageToggle';
 import { ThemeToggle } from './ThemeToggle';
 
 interface HeaderProps {
@@ -9,17 +11,18 @@ interface HeaderProps {
 }
 
 /**
- * The top bar: the button that shows or hides the sidebar, the app name, and the
- * light/dark switch.
+ * The top bar: the button that shows or hides the sidebar, the app name, the
+ * language switch and the light/dark switch.
  */
 export function Header({ sidebarId, sidebarOpen, onToggleSidebar }: HeaderProps) {
+  const { t } = useI18n();
   return (
     <header className={styles.header}>
       {/* The label stays the same; aria-expanded tells screen readers the current state. */}
       <button
         type="button"
         className={styles.iconButton}
-        aria-label="Sidebar"
+        aria-label={t.layout.sidebar}
         aria-controls={sidebarId}
         aria-expanded={sidebarOpen}
         onClick={onToggleSidebar}
@@ -40,8 +43,9 @@ export function Header({ sidebarId, sidebarOpen, onToggleSidebar }: HeaderProps)
         <Icon name="logo" />
       </span>
       <span className={styles.name}>
-        PayOps <span className={styles.product}>Ops Console</span>
+        PayOps <span className={styles.product}>{t.layout.product}</span>
       </span>
+      <LanguageToggle />
       <ThemeToggle />
     </header>
   );

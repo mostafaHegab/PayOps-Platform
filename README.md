@@ -63,7 +63,24 @@ copy the connection block from `.env.example`.
 The ops console is two pages: a static landing page at `/` (`index.html` and `landing/`, plain
 HTML, CSS and JS) and the React app at `/dashboard` (`dashboard/index.html` and `src/`), which uses
 React Router for its pages. Both have a light/dark switch; the choice is saved in the browser and
-shared between them (`public/theme.js`). Requests go
+shared between them (`public/theme.js`).
+
+Both pages are in **English and Arabic**. The button in the header switches; the choice is saved in
+the browser and shared between the pages, and the first visit follows the browser's
+language.
+
+- The landing page has its English in `index.html` and its Arabic in `landing/ar.js`, matched by
+  `data-i18n` names; a test checks that none is missing. Without JavaScript it stays in English.
+- The dashboard's texts are in `src/i18n/en.ts` and `ar.ts`. Components read them with `useI18n()`, which also
+  formats money, numbers and dates. A text missing in one language is a type error.
+- Arabic mirrors the page (`dir="rtl"`), so the CSS uses logical properties
+  (`margin-inline-start`, not `margin-left`). IDs, JSON and code stay left to right.
+- Arabic keeps the digits 0-9 and shows currencies by code (`150.00 USD`).
+- The services answer errors in English. The console translates the ones it knows
+  (`errors` in `ar.ts`) and shows the others, such as validation details, as they are.
+- Requests carry the console's language in `Accept-Language`; only the AI Copilot uses it.
+
+Requests go
 through one axios instance (`src/lib/api.ts`) with a 22 s timeout; there is no caching, no
 automatic retries and no authentication yet.
 
@@ -112,7 +129,8 @@ The sidebar's **Ledger Accounts** group has three pages:
   **Delete** removes a message for good, also after a confirmation. Its **AI Copilot** card has a
   **Classify** button: the Copilot suggests the likely cause (invalid payload, data conflict,
   database unavailable, timeout, bug in the worker, unknown), the next step (requeue, fix then
-  requeue, delete, investigate), its confidence and a one- or two-sentence reason. Only when
+  requeue, delete, investigate), its confidence and a one- or two-sentence reason, in the
+  console's language. Only when
   clicked (a paid model call each time; nothing is saved), and only a suggestion: requeuing or
   deleting stays with the page's buttons.
 
@@ -140,6 +158,9 @@ a Claude model and shows its answer. Conversations are saved.
   `javascript:` links are removed, and other links open in a new tab. The Markdown renderer is a
   separate chunk, downloaded with the first answer.
 
+- The Copilot answers in the language of your message, whatever the console's language. When the
+  message has no clear language (only an ID, for example), it uses the console's. Each message is
+  shown in its own direction, so one chat can mix English and Arabic.
 - Enter sends and Shift+Enter starts a new line, one message at a time, up to 4000 characters.
 - Answers **stream**: the loader shows until the first words arrive, then the answer is written
   as the model produces it (as Markdown, re-rendered as it grows). The chat follows it down
@@ -1016,6 +1037,12 @@ uv run ruff check . && uv run mypy .
   balancer limits a whole response to 30 s by default: raise its backend `timeoutSec` above 60 s
   before the console runs there.
 
+- **Languages.** `Accept-Language` picks English (the default) or Arabic: the first of the two in the
+  header (`app/language.py`). Chat answers follow the language of the user's message, and the
+  header only decides when the message has no clear one; the chat's system prompt says only that, and how to write Arabic
+  (`ANSWER_SYSTEM_PROMPT` in `app/copilot.py`). Titles follow the message too. A dead letter's
+  `summary` is in the header's language; its other fields are codes. Error messages are always in
+  English. Not covered by evals yet.
 - **Errors** are `{"message":"..."}`: `504` when the model doesn't answer within the timeout, `502`
   for any other model error (API error, rate limit, missing or invalid credentials). Details are
   logged, not returned.
@@ -1088,7 +1115,8 @@ volume, so run the SQL above in the postgres pod
 `/openapi.json` are off in `pre-production` and `production`.
 
 Planned: `/metrics`, JSON logs with `correlation_id` (passed on to ledger-worker), authentication
-(then conversations per user and tenant), PII masking, a system prompt, evals for the dead-letter
+(then conversations per user and tenant), PII masking, a fuller system prompt (today it only sets
+the language), evals for the dead-letter
 classification, and the Copilot's retrieval and tools.
 
 ## Domain rules

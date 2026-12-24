@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Button } from '../../components/ui/Button';
 import { Spinner } from '../../components/ui/Spinner';
 import { Toast } from '../../components/ui/Toast';
+import { useI18n } from '../../i18n';
 import { getErrorMessage } from '../../lib/api';
 import { getDeadLetters, type DeadLetter, type DeadLetterFilters } from './api';
 import styles from './deadLetters.module.css';
@@ -13,6 +14,7 @@ import { DeadLettersTable } from './DeadLettersTable';
  * filters, so here they never change.
  */
 export function DeadLettersResults({ initialFilters }: { initialFilters: DeadLetterFilters }) {
+  const { t } = useI18n();
   // Kept in state: the page builds a new object on every render, and the effect below would
   // take each one for a change.
   const [filters] = useState(initialFilters);
@@ -57,16 +59,16 @@ export function DeadLettersResults({ initialFilters }: { initialFilters: DeadLet
         // Closable only when there are rows: otherwise the page would say nothing was found.
         <Toast
           kind="error"
-          message={`Could not load the dead letters: ${error}`}
+          message={t.deadLetters.couldNotLoad(error)}
           onClose={hasRows ? () => setError(null) : undefined}
         />
       )}
-      {!loading && !error && !hasRows && <p>No dead letters found for these dates and filters.</p>}
+      {!loading && !error && !hasRows && <p>{t.deadLetters.none}</p>}
 
       {nextCursor && (
         <div className={styles.footer}>
           <Button disabled={loading} onClick={() => void loadMore(nextCursor)}>
-            Load more
+            {t.common.loadMore}
           </Button>
         </div>
       )}

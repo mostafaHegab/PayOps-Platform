@@ -1,18 +1,17 @@
 import { useEffect, useState } from 'react';
 import { StatCard, StatCards, StatsError } from '../../components/ui/StatCards';
+import { useI18n } from '../../i18n';
 import { getErrorMessage } from '../../lib/api';
-import { formatMoney } from '../../lib/format';
 import styles from './AccountTotals.module.css';
 import { getLedgerTransactionStats, type LedgerFilters, type LedgerTransactionStats } from './api';
 
+// label: the text's name in the dictionary (t.ledger).
 const cards = [
-  { operation: 'purchase', label: 'Purchases', tone: 'teal' },
-  { operation: 'capture', label: 'Captures', tone: 'violet' },
-  { operation: 'refund', label: 'Refunds', tone: 'amber' },
-  { operation: 'chargeback', label: 'Chargebacks', tone: 'red' },
+  { operation: 'purchase', label: 'purchases', tone: 'teal' },
+  { operation: 'capture', label: 'captures', tone: 'violet' },
+  { operation: 'refund', label: 'refunds', tone: 'amber' },
+  { operation: 'chargeback', label: 'chargebacks', tone: 'red' },
 ] as const;
-
-const number = new Intl.NumberFormat('en-US');
 
 /**
  * Statistics of every transaction that matches the filters, not only the rows loaded below:
@@ -20,6 +19,7 @@ const number = new Intl.NumberFormat('en-US');
  * hold up the list. Like the list, it gets a new `key` for new filters.
  */
 export function LedgerTransactionsStats({ initialFilters }: { initialFilters: LedgerFilters }) {
+  const { t, formatMoney, formatNumber } = useI18n();
   const [filters] = useState(initialFilters);
   const [stats, setStats] = useState<LedgerTransactionStats | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -37,9 +37,9 @@ export function LedgerTransactionsStats({ initialFilters }: { initialFilters: Le
   return (
     <StatCards>
       <StatCard
-        label="Transactions"
+        label={t.ledger.transactionsTitle}
         tone="blue"
-        value={stats ? number.format(stats.transactions) : '…'}
+        value={stats ? formatNumber(stats.transactions) : '…'}
       />
       {cards.map(({ operation, label, tone }) => {
         // One total per currency: amounts in different currencies can't be added up.
@@ -48,7 +48,7 @@ export function LedgerTransactionsStats({ initialFilters }: { initialFilters: Le
         return (
           <StatCard
             key={operation}
-            label={label}
+            label={t.ledger[label]}
             tone={tone}
             value={
               totals.length > 0
@@ -61,9 +61,7 @@ export function LedgerTransactionsStats({ initialFilters }: { initialFilters: Le
                   ? '–'
                   : '…'
             }
-            note={
-              count > 0 && `${number.format(count)} ${count === 1 ? 'transaction' : 'transactions'}`
-            }
+            note={count > 0 && t.chart.units.transactions.count(count)}
           />
         );
       })}

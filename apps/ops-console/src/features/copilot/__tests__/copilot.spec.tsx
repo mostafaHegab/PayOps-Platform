@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { intersect } from '../../../test/setup';
 import { ApiError } from '../../../lib/api';
+import { setLanguage } from '../../../i18n/language';
 import * as api from '../api';
 import type { Conversation, Message, Turn } from '../api';
 import { CopilotPage } from '../CopilotPage';
@@ -551,4 +552,30 @@ it('opens links in a new tab and drops javascript: URLs', async () => {
   expect(docs.target).toBe('_blank');
   expect(docs.rel).toBe('noopener noreferrer');
   expect(screen.getByText('bad').getAttribute('href') ?? '').not.toContain('javascript');
+});
+
+// ---- Languages --------------------------------------------------------------------------------
+
+it('shows each message in its own direction, whatever the language of the console', async () => {
+  listMessages.mockResolvedValue({
+    items: [message('m2', 'assistant', 'يستغرق 5 أيام.'), message('m1', 'user', 'How long?')],
+    nextCursor: null,
+  });
+  renderAt('/copilot/c-old');
+
+  const answer = await within(chat()).findByText('يستغرق 5 أيام.');
+  expect(answer.closest('[dir]')?.getAttribute('dir')).toBe('rtl');
+  expect(within(chat()).getByText('How long?').closest('[dir]')?.getAttribute('dir')).toBe('ltr');
+});
+
+it('keeps the draft when the language changes', async () => {
+  renderAt('/copilot');
+  await userEvent.type(input(), 'evt_1001');
+
+  act(() => setLanguage('ar'));
+
+  const box = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'الرسالة' });
+  expect(box.value).toBe('evt_1001');
+  screen.getByRole('button', { name: 'إرسال' });
+  act(() => setLanguage('en'));
 });

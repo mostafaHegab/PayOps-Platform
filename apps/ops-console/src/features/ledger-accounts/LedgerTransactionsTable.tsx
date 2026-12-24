@@ -1,7 +1,7 @@
 import { Link, useLocation, type Location } from 'react-router';
 import { OperationBadge } from '../../components/ui/OperationBadge';
 import styles from '../../components/ui/Table.module.css';
-import { formatDateTime, formatMoney } from '../../lib/format';
+import { useI18n } from '../../i18n';
 import type { LedgerTransaction } from './api';
 
 interface LedgerTransactionsTableProps {
@@ -15,6 +15,7 @@ export function LedgerTransactionsTable({
   transactions,
   showMerchant,
 }: LedgerTransactionsTableProps) {
+  const { t, formatDateTime, formatMoney } = useI18n();
   // Tells the transaction's page where to go back to: this list is on two pages. The page's
   // own state goes along, so that its back link still works after coming back.
   const { pathname, search, state } = useLocation() as Location<unknown>;
@@ -24,12 +25,12 @@ export function LedgerTransactionsTable({
       <table className={styles.table}>
         <thead>
           <tr>
-            <th>Recorded</th>
-            <th>Operation</th>
-            <th>Event ID</th>
-            <th>Provider transaction ID</th>
-            {showMerchant && <th>Merchant</th>}
-            <th className={styles.amount}>Amount</th>
+            <th>{t.fields.recorded}</th>
+            <th>{t.fields.operation}</th>
+            <th>{t.fields.eventId}</th>
+            <th>{t.fields.providerTransactionId}</th>
+            {showMerchant && <th>{t.fields.merchant}</th>}
+            <th className={styles.amount}>{t.fields.amount}</th>
           </tr>
         </thead>
         <tbody>

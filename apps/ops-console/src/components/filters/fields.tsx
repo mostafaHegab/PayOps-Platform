@@ -1,3 +1,4 @@
+import { useI18n } from '../../i18n';
 import styles from './filters.module.css';
 
 interface FieldProps {
@@ -12,7 +13,14 @@ export function TextField({ label, name, value }: FieldProps) {
   return (
     <label className={styles.field}>
       {label}
-      <input className={styles.control} name={name} maxLength={128} defaultValue={value ?? ''} />
+      {/* dir="auto": an ID is written from left to right, also on an Arabic page. */}
+      <input
+        className={styles.control}
+        name={name}
+        dir="auto"
+        maxLength={128}
+        defaultValue={value ?? ''}
+      />
     </label>
   );
 }
@@ -25,11 +33,12 @@ interface SelectFieldProps extends FieldProps {
 
 /** A filter with a fixed list of values. */
 export function SelectField({ label, name, value, options, labels = {} }: SelectFieldProps) {
+  const { t } = useI18n();
   return (
     <label className={styles.field}>
       {label}
       <select className={styles.control} name={name} defaultValue={value ?? ''}>
-        <option value="">All</option>
+        <option value="">{t.filters.all}</option>
         {options.map((option) => (
           <option key={option} value={option}>
             {labels[option] ?? option}

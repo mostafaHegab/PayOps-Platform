@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Card } from '../../components/ui/Card';
 import type { IconName } from '../../components/ui/Icon';
-import { DailyChart, type DailyCount } from '../../components/ui/DailyChart';
+import { DailyChart, type ChartUnit, type DailyCount } from '../../components/ui/DailyChart';
+import { useI18n } from '../../i18n';
 import { getErrorMessage } from '../../lib/api';
 import type { ChartDays } from '../../lib/chartDays';
 import { getDailyLedgerTransactions } from '../ledger-accounts/api';
@@ -20,18 +21,19 @@ const loadTransactions = (from: string, to: string) =>
  * two could be too low to read.
  */
 export function DailyCharts({ chartDays }: { chartDays: ChartDays }) {
+  const { t } = useI18n();
   return (
     <div className={styles.charts}>
       <ChartCard
         icon="inbox"
-        title="Webhook events per day"
+        title={t.home.eventsPerDay}
         unit="events"
         chartDays={chartDays}
         load={loadEvents}
       />
       <ChartCard
         icon="ledger"
-        title="Transactions per day"
+        title={t.home.transactionsPerDay}
         unit="transactions"
         chartDays={chartDays}
         load={loadTransactions}
@@ -43,13 +45,14 @@ export function DailyCharts({ chartDays }: { chartDays: ChartDays }) {
 interface ChartCardProps {
   icon: IconName;
   title: string;
-  unit: string;
+  unit: ChartUnit;
   chartDays: ChartDays;
   load: (from: string, to: string) => Promise<DailyCount[]>;
 }
 
 /** One chart with its own request, so that one service being down leaves the other's chart. */
 function ChartCard({ icon, title, unit, chartDays, load }: ChartCardProps) {
+  const { t } = useI18n();
   const { days, from, to } = chartDays;
   const [counts, setCounts] = useState<DailyCount[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -63,11 +66,11 @@ function ChartCard({ icon, title, unit, chartDays, load }: ChartCardProps) {
   return (
     <Card icon={icon} title={title}>
       {error ? (
-        <p className={styles.chartError}>Could not load the chart: {error}</p>
+        <p className={styles.chartError}>{t.home.couldNotLoadChart(error)}</p>
       ) : !counts ? (
-        <p className={styles.chartMessage}>Loading…</p>
+        <p className={styles.chartMessage}>{t.common.loadingText}</p>
       ) : counts.length === 0 ? (
-        <p className={styles.chartMessage}>No {unit} on these dates.</p>
+        <p className={styles.chartMessage}>{t.chart.units[unit].none}</p>
       ) : (
         <DailyChart title={title} unit={unit} data={withEmptyDays(days, counts)} />
       )}

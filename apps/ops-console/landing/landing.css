@@ -103,6 +103,23 @@ code {
   outline-offset: 2px;
 }
 
+/* Arabic letters are joined: spacing between them would break the words apart. */
+[dir='rtl'] * {
+  letter-spacing: 0 !important;
+}
+
+/* An Arabic visit, until landing.js has put the Arabic in: hidden, so the English doesn't
+   flash. The animation shows the page anyway after a second, if that script never runs. */
+[data-translating] body {
+  animation: show 0s 1s both;
+}
+
+@keyframes show {
+  from {
+    visibility: hidden;
+  }
+}
+
 /* ---- Header ------------------------------------------------------------------------------ */
 
 .site-header {
@@ -182,7 +199,8 @@ code {
 .links {
   display: flex;
   gap: 24px;
-  margin: 0 12px 0 0;
+  margin: 0;
+  margin-inline-end: 12px;
   padding: 0;
   list-style: none;
 }
@@ -215,6 +233,24 @@ code {
   background: var(--color-surface-muted);
 }
 
+/* Names the other language. Without a script it stays hidden, like the theme button. */
+.language-toggle:not([hidden]) {
+  height: 40px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius-small);
+  background: transparent;
+  color: var(--color-heading);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.language-toggle:hover {
+  background: var(--color-surface-muted);
+}
+
 .theme-toggle[hidden],
 :root[data-theme='dark'] .icon-moon,
 :root:not([data-theme='dark']) .icon-sun {
@@ -223,14 +259,14 @@ code {
 
 /* Narrow screens: the section links would wrap or squeeze the name; the page scrolls fine
    without them. */
-@media (max-width: 720px) {
+@media (max-width: 800px) {
   .links {
     display: none;
   }
 }
 
-/* Phones: logo, "PayOps" and the button only, so the bar stays on one line. */
-@media (max-width: 480px) {
+/* Phones: logo, "PayOps" and the buttons only, so the bar stays on one line. */
+@media (max-width: 560px) {
   .product {
     display: none;
   }
@@ -244,9 +280,20 @@ code {
     gap: 4px;
   }
 
+  .language-toggle:not([hidden]) {
+    padding: 0 6px;
+  }
+
   .cta {
     padding: 8px 12px;
     font-size: 14px;
+  }
+}
+
+/* The smallest phones: only the logo (the link has a label for screen readers). */
+@media (max-width: 359px) {
+  .name {
+    display: none;
   }
 }
 
@@ -354,7 +401,7 @@ code {
 }
 
 .preview-amount {
-  text-align: right;
+  text-align: end;
 }
 
 .badge {
@@ -458,15 +505,6 @@ code {
   font-size: 1.1rem;
 }
 
-.planned {
-  padding: 1px 8px;
-  border-radius: 999px;
-  background: color-mix(in srgb, currentColor 13%, transparent);
-  color: var(--color-warning);
-  font-size: 12px;
-  font-weight: 600;
-}
-
 /* ---- How it works ----------------------------------------------------------------------- */
 
 .flow {
@@ -517,8 +555,8 @@ code {
 }
 
 .principle {
-  padding-left: 16px;
-  border-left: 3px solid var(--color-accent);
+  padding-inline-start: 16px;
+  border-inline-start: 3px solid var(--color-accent);
 }
 
 .principle dt {

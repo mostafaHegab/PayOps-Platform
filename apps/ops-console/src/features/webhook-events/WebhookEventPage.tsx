@@ -7,14 +7,15 @@ import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { OperationBadge } from '../../components/ui/OperationBadge';
 import { Spinner } from '../../components/ui/Spinner';
 import { Toast } from '../../components/ui/Toast';
+import { useI18n } from '../../i18n';
 import { getErrorMessage } from '../../lib/api';
-import { formatDateTime, formatMoney } from '../../lib/format';
 import { getWebhookEvent, replayWebhookEvent, type WebhookEventDetail } from './api';
 import { StatusBadge } from './StatusBadge';
 import styles from './WebhookEventPage.module.css';
 
 /** The page of one event, at /dashboard/webhook-events/:id: all its fields, and replay. */
 export function WebhookEventPage() {
+  const { t, formatDateTime, formatMoney } = useI18n();
   // The :id part of the URL. The route always has one; '' only satisfies TypeScript.
   const { id = '' } = useParams();
   // Set by the link in the table, and by the form that publishes an event (with a message);
@@ -38,7 +39,7 @@ export function WebhookEventPage() {
     setMessage(null);
     try {
       await replayWebhookEvent(id);
-      setMessage('Published again. The ledger processes it separately.');
+      setMessage(t.webhooks.publishedAgain);
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
@@ -49,7 +50,7 @@ export function WebhookEventPage() {
   return (
     <>
       <Link className={cardStyles.back} to={`/webhook-events${state?.search ?? ''}`}>
-        ← Back to webhook events
+        {t.webhooks.back}
       </Link>
 
       {!event && !error && <Spinner />}
@@ -63,40 +64,40 @@ export function WebhookEventPage() {
                 {formatMoney(event.amountMinor, event.currency)}
                 <StatusBadge status={event.status} />
               </h1>
-              <p>Received {formatDateTime(event.receivedAt)}</p>
+              <p>{t.webhooks.receivedAt(formatDateTime(event.receivedAt))}</p>
             </div>
             <Button variant="primary" disabled={replaying} onClick={() => setConfirming(true)}>
-              {replaying ? 'Publishing…' : 'Replay event'}
+              {replaying ? t.webhooks.publishing : t.webhooks.replay}
             </Button>
           </header>
 
           <div className={cardStyles.grid}>
-            <Card icon="card" title="Payment">
+            <Card icon="card" title={t.webhooks.payment}>
               <dl className={cardStyles.fields}>
-                <Field label="Merchant" value={event.merchantId} />
-                <Field label="Merchant order" value={event.merchantOrderId} />
-                <Field label="Transaction" value={event.transactionId} />
-                <Field label="Currency" value={event.currency} />
+                <Field label={t.fields.merchant} value={event.merchantId} />
+                <Field label={t.fields.merchantOrder} value={event.merchantOrderId} />
+                <Field label={t.fields.transaction} value={event.transactionId} />
+                <Field label={t.fields.currency} value={event.currency} />
               </dl>
             </Card>
 
-            <Card icon="inbox" title="Event">
+            <Card icon="inbox" title={t.webhooks.event}>
               <dl className={cardStyles.fields}>
-                <Field label="Event ID" value={event.eventId} />
-                <Field label="Provider" value={event.provider} />
-                <Field label="Source" value={event.source} />
+                <Field label={t.fields.eventId} value={event.eventId} />
+                <Field label={t.fields.provider} value={event.provider} />
+                <Field label={t.fields.source} value={t.sources[event.source] ?? event.source} />
                 <Field
-                  label="Occurred"
-                  value={event.occurredAt ? formatDateTime(event.occurredAt) : 'Not sent'}
+                  label={t.fields.occurred}
+                  value={event.occurredAt ? formatDateTime(event.occurredAt) : t.common.notSent}
                 />
               </dl>
             </Card>
 
-            <Card icon="code" title="Metadata" wide>
+            <Card icon="code" title={t.webhooks.metadata} wide>
               {event.metadata ? (
                 <pre className={cardStyles.code}>{JSON.stringify(event.metadata, null, 2)}</pre>
               ) : (
-                <p>None sent.</p>
+                <p>{t.webhooks.noMetadata}</p>
               )}
             </Card>
           </div>
@@ -107,9 +108,9 @@ export function WebhookEventPage() {
 
       {confirming && (
         <ConfirmDialog
-          title="Replay this event?"
-          message="It will be published to the ledger again. If the ledger already processed it, nothing is posted twice."
-          confirmLabel="Replay"
+          title={t.webhooks.replayTitle}
+          message={t.webhooks.replayMessage}
+          confirmLabel={t.webhooks.replayConfirm}
           onConfirm={() => void handleReplay()}
           onClose={() => setConfirming(false)}
         />

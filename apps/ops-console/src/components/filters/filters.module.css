@@ -15,7 +15,7 @@
   flex-basis: 100%;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: inherit; /* the toolbar's: right, or left on phones */
+  justify-content: inherit; /* the toolbar's: at the end, or the start on phones */
   order: 1;
   gap: 8px;
 }
@@ -31,7 +31,7 @@
 .panel {
   position: absolute;
   top: calc(100% + 8px);
-  right: 0;
+  inset-inline-end: 0;
   z-index: 6;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -67,7 +67,7 @@
 /* The toolbar takes the whole width here, and so does the panel. */
 @media (max-width: 720px) {
   .panel {
-    left: 0;
+    inset-inline-start: 0;
     width: auto;
   }
 }

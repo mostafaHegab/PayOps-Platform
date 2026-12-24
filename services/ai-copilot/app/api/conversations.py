@@ -9,7 +9,7 @@ import anthropic
 from fastapi import APIRouter, Depends, FastAPI, Query, Request, Response, status
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from app.api.dependencies import get_conversation_service
+from app.api.dependencies import RequestLanguage, get_conversation_service
 from app.conversations.schemas import (
     ConversationOut,
     ConversationPage,
@@ -90,12 +90,12 @@ def _wants_stream(request: Request) -> bool:
     responses={**MODEL_ERRORS, **STREAM},
 )
 async def start_conversation(
-    body: SendMessageRequest, service: Service, request: Request
+    body: SendMessageRequest, service: Service, request: Request, language: RequestLanguage
 ) -> TurnOut | StreamingResponse:
     """Start a conversation with its first message. The model answers and titles it."""
     if _wants_stream(request):
-        return _event_stream(service.start_stream(body.message))
-    return TurnOut.of(await service.start(body.message))
+        return _event_stream(service.start_stream(body.message, language))
+    return TurnOut.of(await service.start(body.message, language))
 
 
 @router.get("/{conversation_id}", responses=NOT_FOUND)
@@ -143,13 +143,17 @@ async def list_messages(
     responses={**NOT_FOUND, **MODEL_ERRORS, **STREAM},
 )
 async def send_message(
-    conversation_id: uuid.UUID, body: SendMessageRequest, service: Service, request: Request
+    conversation_id: uuid.UUID,
+    body: SendMessageRequest,
+    service: Service,
+    request: Request,
+    language: RequestLanguage,
 ) -> TurnOut | StreamingResponse:
     """Continue a conversation: the model answers with the recent history as context."""
     if _wants_stream(request):
         # Awaited here: an unknown conversation is a plain 404, before the stream starts.
-        return _event_stream(await service.reply_stream(conversation_id, body.message))
-    return TurnOut.of(await service.reply(conversation_id, body.message))
+        return _event_stream(await service.reply_stream(conversation_id, body.message, language))
+    return TurnOut.of(await service.reply(conversation_id, body.message, language))
 
 
 def _event_stream(events: AsyncIterator[StreamEvent]) -> StreamingResponse:

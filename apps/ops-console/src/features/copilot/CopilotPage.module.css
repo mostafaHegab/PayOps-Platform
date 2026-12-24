@@ -1,4 +1,4 @@
-/* The conversation list on the left, the chat on the right; one column on narrow screens. */
+/* The conversation list first, then the chat; one column on narrow screens. */
 .layout {
   display: grid;
   grid-template-columns: minmax(200px, 260px) minmax(0, 1fr);

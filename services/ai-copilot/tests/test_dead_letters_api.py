@@ -11,6 +11,7 @@ from app.copilot import ModelOutputError
 from app.dead_letters.classification import DeadLetterClassification
 from app.dead_letters.classifier import DeadLetterNotFoundError
 from app.dead_letters.client import LedgerWorkerError, LedgerWorkerTimeoutError
+from app.language import Language
 from app.main import app
 
 client = TestClient(app)
@@ -21,8 +22,12 @@ class FakeClassifier:
     def __init__(self) -> None:
         self.error: Exception | None = None
         self.ids: list[uuid.UUID] = []
+        self.languages: list[Language] = []
 
-    async def classify(self, dead_letter_id: uuid.UUID) -> DeadLetterClassification:
+    async def classify(
+        self, dead_letter_id: uuid.UUID, language: Language
+    ) -> DeadLetterClassification:
+        self.languages.append(language)
         self.ids.append(dead_letter_id)
         if self.error:
             raise self.error
@@ -55,6 +60,15 @@ def test_returns_the_classification(classifier: FakeClassifier) -> None:
         "summary": "The body is not JSON; the provider must resend the event.",
     }
     assert classifier.ids == [dead_letter_id]
+
+
+def test_passes_the_requested_language(classifier: FakeClassifier) -> None:
+    path = f"/api/v1/dead-letters/{uuid.uuid4()}/classification"
+
+    client.post(path, headers={"Accept-Language": "ar"})
+    client.post(path)
+
+    assert classifier.languages == ["ar", "en"]
 
 
 def test_a_malformed_id_is_a_422(classifier: FakeClassifier) -> None:

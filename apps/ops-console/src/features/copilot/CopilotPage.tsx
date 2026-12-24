@@ -14,7 +14,9 @@ import { InfiniteScrollTrigger } from '../../components/ui/InfiniteScrollTrigger
 import { PageHeader } from '../../components/ui/PageHeader';
 import { Spinner } from '../../components/ui/Spinner';
 import { Toast } from '../../components/ui/Toast';
+import { useI18n } from '../../i18n';
 import { getErrorMessage } from '../../lib/api';
+import { getTextDirection } from '../../lib/textDirection';
 import {
   deleteConversation,
   isNotFound,
@@ -48,6 +50,7 @@ interface Pending {
  * so there is never an empty one.
  */
 export function CopilotPage() {
+  const { t } = useI18n();
   const { conversationId } = useParams();
   const navigate = useNavigate();
   const list = useConversationList();
@@ -181,14 +184,14 @@ export function CopilotPage() {
   return (
     <>
       <PageHeader
-        title={chat.conversation?.title ?? 'AI Copilot'}
-        description="Ask anything. Conversations are saved; pick one on the left to continue it."
+        title={chat.conversation?.title ?? t.copilot.title}
+        description={t.copilot.description}
       >
         <Button
           disabled={sending || (isNew && chat.messages.length === 0)}
           onClick={() => navigate('/copilot')}
         >
-          New chat
+          {t.copilot.newChat}
         </Button>
       </PageHeader>
 
@@ -208,7 +211,7 @@ export function CopilotPage() {
             ref={listRef}
             className={styles.messages}
             role="log"
-            aria-label="Chat"
+            aria-label={t.copilot.chat}
             tabIndex={0}
             onScroll={handleScroll}
           >
@@ -220,32 +223,37 @@ export function CopilotPage() {
               />
             )}
             {(chat.loading || chat.loadingOlder) && <Spinner />}
-            {chat.notFound && <p className={styles.empty}>This conversation doesn't exist.</p>}
-            {chat.error && <p className={styles.empty}>Couldn't load the messages: {chat.error}</p>}
+            {chat.notFound && <p className={styles.empty}>{t.copilot.notFound}</p>}
+            {chat.error && (
+              <p className={styles.empty}>{t.copilot.couldNotLoadMessages(chat.error)}</p>
+            )}
             {isNew && chat.messages.length === 0 && !sending && (
-              <p className={styles.empty}>
-                Start a conversation: it is saved, and titled, with your first message.
-              </p>
+              <p className={styles.empty}>{t.copilot.empty}</p>
             )}
             {/* Answers are Markdown (never raw HTML, see Markdown); the user's own text is shown
                 as typed. */}
             {chat.messages.map((message) => (
               <div key={message.id} className={`${styles.message} ${styles[message.role]}`}>
-                <span className={styles.sender}>{message.role === 'user' ? 'You' : 'Copilot'}</span>
-                {message.role === 'assistant' ? (
-                  <Suspense fallback={message.content}>
-                    <Markdown text={message.content} />
-                  </Suspense>
-                ) : (
-                  message.content
-                )}
+                <span className={styles.sender}>
+                  {message.role === 'user' ? t.copilot.you : t.copilot.assistant}
+                </span>
+                {/* Each text in its own direction: a chat can have English and Arabic in it. */}
+                <div dir={getTextDirection(message.content)}>
+                  {message.role === 'assistant' ? (
+                    <Suspense fallback={message.content}>
+                      <Markdown text={message.content} />
+                    </Suspense>
+                  ) : (
+                    message.content
+                  )}
+                </div>
               </div>
             ))}
             {shownPending && (
               <>
                 <div className={`${styles.message} ${styles.user}`}>
-                  <span className={styles.sender}>You</span>
-                  {shownPending.question}
+                  <span className={styles.sender}>{t.copilot.you}</span>
+                  <div dir={getTextDirection(shownPending.question)}>{shownPending.question}</div>
                 </div>
                 {/* The loader until the first piece arrives, then the answer as it is written
                     (Markdown re-rendered as it grows; an unclosed **bold** shows as text until
@@ -258,10 +266,12 @@ export function CopilotPage() {
                     aria-busy="true"
                     data-testid="streaming-answer"
                   >
-                    <span className={styles.sender}>Copilot</span>
-                    <Suspense fallback={shownPending.answer}>
-                      <Markdown text={shownPending.answer} />
-                    </Suspense>
+                    <span className={styles.sender}>{t.copilot.assistant}</span>
+                    <div dir={getTextDirection(shownPending.answer)}>
+                      <Suspense fallback={shownPending.answer}>
+                        <Markdown text={shownPending.answer} />
+                      </Suspense>
+                    </div>
                   </div>
                 )}
               </>
@@ -271,8 +281,9 @@ export function CopilotPage() {
           <form className={styles.composer} onSubmit={handleSubmit}>
             <textarea
               className={styles.input}
-              aria-label="Message"
-              placeholder="Enter sends, Shift+Enter starts a new line"
+              aria-label={t.copilot.message}
+              placeholder={t.copilot.placeholder}
+              dir={getTextDirection(draft)}
               rows={2}
               maxLength={MAX_MESSAGE_LENGTH}
               value={draft}
@@ -285,7 +296,7 @@ export function CopilotPage() {
               variant="primary"
               disabled={sending || !draft.trim() || chat.notFound}
             >
-              Send
+              {t.copilot.send}
             </Button>
           </form>
         </section>

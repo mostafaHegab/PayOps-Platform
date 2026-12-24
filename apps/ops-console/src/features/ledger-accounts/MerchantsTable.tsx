@@ -1,6 +1,6 @@
 import { Link, useLocation } from 'react-router';
 import styles from '../../components/ui/Table.module.css';
-import { formatDateTime } from '../../lib/format';
+import { useI18n } from '../../i18n';
 import { AccountTotals } from './AccountTotals';
 import type { AccountType, LedgerMerchant } from './api';
 
@@ -9,16 +9,17 @@ import type { AccountType, LedgerMerchant } from './api';
  * a row opens that merchant's page.
  */
 export function MerchantsTable({ merchants }: { merchants: LedgerMerchant[] }) {
+  const { t, formatDateTime } = useI18n();
   const { search } = useLocation();
   return (
     <div className={styles.scroll}>
       <table className={styles.table}>
         <thead>
           <tr>
-            <th>Merchant</th>
-            <th>Provider clearing</th>
-            <th>Merchant payable</th>
-            <th>Created</th>
+            <th>{t.fields.merchant}</th>
+            <th>{t.ledger.accountNames.provider_clearing}</th>
+            <th>{t.ledger.accountNames.merchant_payable}</th>
+            <th>{t.fields.created}</th>
           </tr>
         </thead>
         <tbody>

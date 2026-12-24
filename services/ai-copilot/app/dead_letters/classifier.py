@@ -7,6 +7,7 @@ from app.copilot import Copilot
 from app.dead_letters.classification import DeadLetterClassification
 from app.dead_letters.client import LedgerWorkerClient
 from app.dead_letters.facts import facts_of
+from app.language import ARABIC_TERMS, DEFAULT_LANGUAGE, LANGUAGE_NAMES, Language
 
 # What the facts mean comes from ledger-worker's code: how it validates, retries and
 # dead-letters (webhook-events/message-failures.ts, webhook-events.consumer.ts), what a
@@ -124,6 +125,10 @@ currency is not a valid code", not "invalid_fields contains currency".
 
 # The user turn: the data first, then the task.
 CLASSIFY_TASK = "Classify this dead letter."
+# Added to the task for a language other than English, the prompt's own.
+CLASSIFY_LANGUAGE_TASK = (
+    " Write the summary in {language}, keeping identifiers and currency codes in Latin letters."
+)
 
 
 class DeadLetterNotFoundError(Exception):
@@ -142,10 +147,13 @@ class DeadLetterClassifier:
         self._copilot = copilot
         self._settings = settings
 
-    async def classify(self, dead_letter_id: uuid.UUID) -> DeadLetterClassification:
+    async def classify(
+        self, dead_letter_id: uuid.UUID, language: Language = DEFAULT_LANGUAGE
+    ) -> DeadLetterClassification:
         """Classify one dead letter. Nothing is saved: each call asks the model again.
 
         :param dead_letter_id: The dead letter, as ledger-worker knows it.
+        :param language: What to write the summary in; the other fields are codes.
         :returns: The validated classification.
         :raises DeadLetterNotFoundError: No such dead letter (the model isn't called).
         :raises LedgerWorkerError: Reading it failed (LedgerWorkerTimeoutError: in time).
@@ -156,9 +164,12 @@ class DeadLetterClassifier:
         if record is None:
             raise DeadLetterNotFoundError(str(dead_letter_id))
         facts = facts_of(record)
-        content = (
-            f"<dead_letter>\n{facts.model_dump_json(indent=2)}\n</dead_letter>\n\n{CLASSIFY_TASK}"
-        )
+        task = CLASSIFY_TASK
+        if language != "en":
+            task += CLASSIFY_LANGUAGE_TASK.format(language=LANGUAGE_NAMES[language])
+        if language == "ar":
+            task += f" {ARABIC_TERMS}"
+        content = f"<dead_letter>\n{facts.model_dump_json(indent=2)}\n</dead_letter>\n\n{task}"
         return await self._copilot.structured(
             CLASSIFY_SYSTEM_PROMPT,
             content,

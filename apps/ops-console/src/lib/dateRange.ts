@@ -1,15 +1,7 @@
-/** The choices of the date range picker, in order. */
-export const datePresets = {
-  today: 'Today',
-  yesterday: 'Yesterday',
-  '7d': 'Last 7 days',
-  '30d': 'Last 30 days',
-  month: 'This month',
-  all: 'All time',
-  custom: 'Custom range…',
-} as const;
+/** The choices of the date range picker, in order. Their names are in src/i18n. */
+export const datePresets = ['today', 'yesterday', '7d', '30d', 'month', 'all', 'custom'] as const;
 
-export type DatePreset = keyof typeof datePresets;
+export type DatePreset = (typeof datePresets)[number];
 
 export interface DateRange {
   preset: DatePreset;
@@ -25,9 +17,9 @@ export interface DateRange {
  * @param fallback The preset to use when the URL has none, or one we don't know.
  */
 export function readDateRange(params: URLSearchParams, fallback: DatePreset): DateRange {
-  const preset = params.get('range') ?? '';
+  const range = params.get('range');
   return {
-    preset: Object.hasOwn(datePresets, preset) ? (preset as DatePreset) : fallback,
+    preset: datePresets.find((preset) => preset === range) ?? fallback,
     from: params.get('from') ?? '',
     to: params.get('to') ?? '',
   };

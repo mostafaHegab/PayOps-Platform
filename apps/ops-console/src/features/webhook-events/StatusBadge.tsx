@@ -1,4 +1,5 @@
 import { Badge, type Tone } from '../../components/ui/Badge';
+import { useI18n } from '../../i18n';
 import type { WebhookEvent } from './api';
 
 const statusTones: Record<WebhookEvent['status'], Tone> = {
@@ -9,5 +10,6 @@ const statusTones: Record<WebhookEvent['status'], Tone> = {
 
 /** The result of the operation at the provider. */
 export function StatusBadge({ status }: { status: WebhookEvent['status'] }) {
-  return <Badge tone={statusTones[status]} text={status} />;
+  const { t } = useI18n();
+  return <Badge tone={statusTones[status]} text={t.statuses[status]} />;
 }

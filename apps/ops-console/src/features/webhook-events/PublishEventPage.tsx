@@ -6,8 +6,8 @@ import { Card } from '../../components/ui/Card';
 import cardStyles from '../../components/ui/Card.module.css';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { Toast } from '../../components/ui/Toast';
+import { useI18n } from '../../i18n';
 import { getErrorMessage } from '../../lib/api';
-import { formatMoney } from '../../lib/format';
 import { parseMoney } from '../../lib/parseMoney';
 import { createWebhookEvent, type NewWebhookEvent } from './api';
 import { webhookOperations, webhookStatuses } from './options';
@@ -18,6 +18,7 @@ import styles from './PublishEventPage.module.css';
  * provider shows but never delivered.
  */
 export function PublishEventPage() {
+  const { t, formatMoney } = useI18n();
   // Set by the button on the list; null when the page was opened from its URL.
   const state = useLocation().state as { search?: string } | null;
   const navigate = useNavigate();
@@ -37,7 +38,7 @@ export function PublishEventPage() {
 
     const amountMinor = parseMoney(text('amount'));
     if (amountMinor === null) {
-      setError('The amount must be a number such as 150 or 150.50.');
+      setError(t.webhooks.amountInvalid);
       return;
     }
     const occurredAt = text('occurredAt');
@@ -60,9 +61,7 @@ export function PublishEventPage() {
     setPublishing(true);
     try {
       const { id, published } = await createWebhookEvent(newEvent);
-      const message = published
-        ? 'Stored and published to the ledger.'
-        : 'Stored, but not published: this event moves no money.';
+      const message = published ? t.webhooks.storedAndPublished : t.webhooks.storedOnly;
       // replace: Back goes to the list, not to the form.
       await navigate(`/webhook-events/${id}`, {
         replace: true,
@@ -80,56 +79,74 @@ export function PublishEventPage() {
   return (
     <>
       <Link className={cardStyles.back} to={`/webhook-events${state?.search ?? ''}`}>
-        ← Back to webhook events
+        {t.webhooks.back}
       </Link>
-      <h1>Publish Event</h1>
-      <p>For an event that the provider shows but never sent. Copy its values from there.</p>
+      <h1>{t.webhooks.publishEvent}</h1>
+      <p>{t.webhooks.publishDescription}</p>
 
       <form className={styles.form} onSubmit={handleSubmit}>
-        <Card icon="inbox" title="Event">
+        <Card icon="inbox" title={t.webhooks.event}>
           <div className={styles.fields}>
             <Field
-              label="Provider"
+              label={t.fields.provider}
               name="provider"
               placeholder="mockpay"
               pattern="[A-Za-z0-9_\-]+"
-              title="Letters, digits, _ and - only"
+              title={t.webhooks.providerFormat}
             />
             <Field
-              label="Event ID"
+              label={t.fields.eventId}
               name="eventId"
               placeholder="evt_01JF3Z8Q2M7X"
-              hint="The provider's own ID. With another one, a late delivery would count twice."
+              hint={t.webhooks.eventIdHint}
             />
-            <Field label="Merchant ID" name="merchantId" placeholder="mrc_1001" />
-            <Field label="Merchant order ID" name="merchantOrderId" placeholder="ORD-2026-000123" />
-            <Field label="Transaction ID" name="transactionId" placeholder="txn_8842100391" />
+            <Field label={t.fields.merchantId} name="merchantId" placeholder="mrc_1001" />
             <Field
-              label="Amount (USD)"
+              label={t.fields.merchantOrderId}
+              name="merchantOrderId"
+              placeholder="ORD-2026-000123"
+            />
+            <Field
+              label={t.fields.transactionId}
+              name="transactionId"
+              placeholder="txn_8842100391"
+            />
+            <Field
+              label={t.webhooks.amountUsd}
               name="amount"
               placeholder="150.00"
               inputMode="decimal"
               pattern="\s*\d+(\.\d{1,2})?\s*"
-              title="A number such as 150 or 150.50"
+              title={t.webhooks.amountFormat}
             />
-            <Choice label="Operation" name="operation" options={webhookOperations} />
-            <Choice label="Status" name="status" options={webhookStatuses} />
+            <Choice
+              label={t.fields.operation}
+              name="operation"
+              options={webhookOperations}
+              labels={t.operations}
+            />
+            <Choice
+              label={t.fields.status}
+              name="status"
+              options={webhookStatuses}
+              labels={t.statuses}
+            />
             <Field
-              label="Occurred (optional)"
+              label={t.webhooks.occurredOptional}
               name="occurredAt"
               type="datetime-local"
               required={false}
-              hint="In your time zone."
+              hint={t.webhooks.occurredHint}
             />
           </div>
           <div className={styles.actions}>
             {storedId && (
               <Link to={`/webhook-events/${storedId}`} state={{ search: state?.search }}>
-                Open the stored event
+                {t.webhooks.openStored}
               </Link>
             )}
             <Button type="submit" variant="primary" disabled={publishing}>
-              {publishing ? 'Publishing…' : 'Publish event'}
+              {publishing ? t.webhooks.publishing : t.webhooks.publish}
             </Button>
           </div>
         </Card>
@@ -137,9 +154,14 @@ export function PublishEventPage() {
 
       {confirming && (
         <ConfirmDialog
-          title="Publish this event?"
-          message={`A ${confirming.status} ${confirming.operation} of ${formatMoney(confirming.amountMinor, confirming.currency)} for ${confirming.merchantId}. If it moves money, the ledger records it, and that can't be undone.`}
-          confirmLabel="Publish"
+          title={t.webhooks.publishTitle}
+          message={t.webhooks.publishMessage({
+            status: t.statuses[confirming.status],
+            operation: t.operations[confirming.operation],
+            amount: formatMoney(confirming.amountMinor, confirming.currency),
+            merchantId: confirming.merchantId,
+          })}
+          confirmLabel={t.webhooks.publishConfirm}
           onConfirm={() => void handlePublish(confirming)}
           onClose={() => setConfirming(null)}
         />
@@ -160,24 +182,43 @@ function Field({ label, hint, ...input }: FieldProps) {
   return (
     <label className={styles.field}>
       {label}
-      {/* The pattern: at least one character that isn't a space. */}
-      <input className={styles.control} required maxLength={128} pattern=".*\S.*" {...input} />
+      {/* The pattern: at least one character that isn't a space. dir="auto": an ID is written
+          from left to right, also on an Arabic page. */}
+      <input
+        className={styles.control}
+        dir="auto"
+        required
+        maxLength={128}
+        pattern=".*\S.*"
+        {...input}
+      />
       {hint && <span className={styles.hint}>{hint}</span>}
     </label>
   );
 }
 
+interface ChoiceProps {
+  label: string;
+  name: string;
+  options: string[];
+  /** What to show for each option. */
+  labels: Record<string, string>;
+}
+
 /** A list without a chosen value: the person has to pick one, not overlook a default. */
-function Choice({ label, name, options }: { label: string; name: string; options: string[] }) {
+function Choice({ label, name, options, labels }: ChoiceProps) {
+  const { t } = useI18n();
   return (
     <label className={styles.field}>
       {label}
       <select className={styles.control} name={name} required defaultValue="">
         <option value="" disabled>
-          Choose…
+          {t.webhooks.choose}
         </option>
         {options.map((option) => (
-          <option key={option}>{option}</option>
+          <option key={option} value={option}>
+            {labels[option]}
+          </option>
         ))}
       </select>
     </label>

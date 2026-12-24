@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { getLanguage } from '../../i18n/language';
 import { api, ApiError } from '../../lib/api';
 import { readEvents } from '../../lib/sse';
 
@@ -72,7 +73,12 @@ async function streamTurn(path: string, message: string, onText: OnAnswerText): 
   try {
     response = await fetch(`/api${path}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'text/event-stream',
+        // As lib/api.ts does for axios: the answer's language when the message has no clear one.
+        'Accept-Language': getLanguage(),
+      },
       body: JSON.stringify({ message }),
       // Covers the whole exchange, body included: reading it fails once the time is up.
       signal: AbortSignal.timeout(STREAM_TIMEOUT_MS),

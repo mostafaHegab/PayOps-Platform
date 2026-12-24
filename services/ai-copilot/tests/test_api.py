@@ -24,6 +24,7 @@ from app.conversations.service import (
     TurnSaved,
 )
 from app.copilot import READINESS_CHECK_TIMEOUT_SECONDS, StreamTimeoutError
+from app.language import Language
 from app.main import app
 from app.pagination import InvalidCursorError
 from tests.conftest import make_conversation, make_message
@@ -82,20 +83,24 @@ class FakeService:
         self.error: Exception | None = None
         self.started: list[str] = []
         self.replies: list[tuple[uuid.UUID, str]] = []
+        self.languages: list[Language] = []
 
-    async def start(self, message: str) -> Turn:
+    async def start(self, message: str, language: Language) -> Turn:
+        self.languages.append(language)
         self.started.append(message)
         if self.error:
             raise self.error
         return _turn(make_conversation(title="Greeting"), text=message)
 
-    async def reply(self, conversation_id: uuid.UUID, message: str) -> Turn:
+    async def reply(self, conversation_id: uuid.UUID, message: str, language: Language) -> Turn:
+        self.languages.append(language)
         self.replies.append((conversation_id, message))
         if self.error:
             raise self.error
         return _turn(self.repository.conversations[conversation_id], text=message)
 
-    async def start_stream(self, message: str) -> AsyncIterator[StreamEvent]:
+    async def start_stream(self, message: str, language: Language) -> AsyncIterator[StreamEvent]:
+        self.languages.append(language)
         self.started.append(message)
         yield AnswerDelta("Hi")
         yield AnswerDelta("!")
@@ -104,8 +109,9 @@ class FakeService:
         yield TurnSaved(_turn(make_conversation(title="Greeting"), text=message))
 
     async def reply_stream(
-        self, conversation_id: uuid.UUID, message: str
+        self, conversation_id: uuid.UUID, message: str, language: Language
     ) -> AsyncIterator[StreamEvent]:
+        self.languages.append(language)
         conversation = self.repository.conversations.get(conversation_id)
         if conversation is None:
             raise ConversationNotFoundError(str(conversation_id))
@@ -433,7 +439,7 @@ def test_a_failed_first_answer_is_a_504_through_the_real_service() -> None:
     from app.copilot import Copilot
 
     class TimingOutCopilot:
-        async def answer(self, history: object, message: str) -> str:
+        async def answer(self, history: object, message: str, language: object) -> str:
             raise anthropic.APITimeoutError(request=_REQUEST)
 
         async def title(self, message: str) -> str:
@@ -543,3 +549,15 @@ def test_streaming_to_an_unknown_conversation_is_a_plain_404(service: FakeServic
 
     assert response.status_code == 404
     assert response.json() == {"message": "Conversation not found."}
+
+
+@pytest.mark.parametrize("accept", ["application/json", "text/event-stream"])
+def test_sending_passes_the_requested_language(service: FakeService, accept: str) -> None:
+    conversation = make_conversation()
+    service.repository.conversations[conversation.id] = conversation
+    headers = {"Accept": accept, "Accept-Language": "ar"}
+
+    for path in ("", f"/{conversation.id}/messages"):
+        client.post(f"/api/v1/conversations{path}", json={"message": "hi"}, headers=headers)
+
+    assert service.languages == ["ar", "ar"]

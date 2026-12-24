@@ -1,23 +1,23 @@
 import { useEffect, useState } from 'react';
 import { StatCard, StatCards, StatsError } from '../../components/ui/StatCards';
+import { useI18n } from '../../i18n';
 import { getErrorMessage } from '../../lib/api';
 import { getWebhookEventStats, type WebhookEventFilters, type WebhookEventStats } from './api';
 
+// label: the text's name in the dictionary (t.webhooks).
 const cards = [
-  { name: 'total', label: 'Total events', tone: 'blue' },
-  { name: 'succeeded', label: 'Succeeded', tone: 'teal' },
-  { name: 'failed', label: 'Failed', tone: 'red' },
-  { name: 'pending', label: 'Pending', tone: 'amber' },
+  { name: 'total', label: 'totalEvents', tone: 'blue' },
+  { name: 'succeeded', label: 'succeeded', tone: 'teal' },
+  { name: 'failed', label: 'failed', tone: 'red' },
+  { name: 'pending', label: 'pending', tone: 'amber' },
 ] as const;
-
-const number = new Intl.NumberFormat('en-US');
-const percent = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1 });
 
 /**
  * One card per status, counting every event that matches the filters, not only the rows
  * loaded below. It has its own request, so a slow count doesn't hold up the list.
  */
 export function WebhookEventsStats({ filters }: { filters: WebhookEventFilters }) {
+  const { t, formatNumber, formatPercent } = useI18n();
   const [stats, setStats] = useState<WebhookEventStats | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -36,14 +36,14 @@ export function WebhookEventsStats({ filters }: { filters: WebhookEventFilters }
       {cards.map(({ name, label, tone }) => (
         <StatCard
           key={name}
-          label={label}
+          label={t.webhooks[label]}
           tone={tone}
-          value={stats ? number.format(stats[name]) : '…'}
+          value={stats ? formatNumber(stats[name]) : '…'}
           note={
             name !== 'total' &&
             stats !== null &&
             stats.total > 0 &&
-            `${percent.format(stats[name] / stats.total)} of events`
+            t.webhooks.ofEvents(formatPercent(stats[name] / stats.total))
           }
         />
       ))}

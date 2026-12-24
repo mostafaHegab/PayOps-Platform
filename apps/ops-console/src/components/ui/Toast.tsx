@@ -1,3 +1,4 @@
+import { useI18n } from '../../i18n';
 import styles from './Toast.module.css';
 
 interface ToastProps {
@@ -7,14 +8,20 @@ interface ToastProps {
   onClose?: () => void;
 }
 
-/** A message over the page, at the top right under the header. It stays until closed. */
+/** A message over the page, at the top under the header. It stays until closed. */
 export function Toast({ kind, message, onClose }: ToastProps) {
+  const { t } = useI18n();
   return (
     // Screen readers read an "alert" out immediately, and a "status" when they are idle.
     <div className={`${styles.toast} ${styles[kind]}`} role={kind === 'error' ? 'alert' : 'status'}>
       <p>{message}</p>
       {onClose && (
-        <button type="button" className={styles.close} aria-label="Close message" onClick={onClose}>
+        <button
+          type="button"
+          className={styles.close}
+          aria-label={t.common.closeMessage}
+          onClick={onClose}
+        >
           ×
         </button>
       )}

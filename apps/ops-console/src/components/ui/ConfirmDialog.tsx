@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { useI18n } from '../../i18n';
 import { Button } from './Button';
 import styles from './ConfirmDialog.module.css';
 
@@ -22,6 +23,7 @@ export function ConfirmDialog({
   onConfirm,
   onClose,
 }: ConfirmDialogProps) {
+  const { t } = useI18n();
   const dialogRef = useRef<HTMLDialogElement>(null);
 
   // showModal is the browser's own modal: centred, Escape closes it, and the page behind it
@@ -46,7 +48,7 @@ export function ConfirmDialog({
       <h2 id="confirm-title">{title}</h2>
       <p id="confirm-message">{message}</p>
       <div className={styles.actions}>
-        <Button onClick={() => dialogRef.current?.close()}>Cancel</Button>
+        <Button onClick={() => dialogRef.current?.close()}>{t.common.cancel}</Button>
         <Button variant={danger ? 'danger' : 'primary'} onClick={handleConfirm}>
           {confirmLabel}
         </Button>

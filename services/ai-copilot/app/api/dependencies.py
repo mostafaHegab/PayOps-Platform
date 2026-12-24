@@ -1,12 +1,23 @@
 """FastAPI dependencies shared by the routers. The objects are created in main.lifespan."""
 
-from fastapi import Request
+from typing import Annotated
+
+from fastapi import Depends, Header, Request
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.conversations.service import ConversationService
 from app.copilot import Copilot
 from app.dead_letters.classifier import DeadLetterClassifier
 from app.dead_letters.client import LedgerWorkerClient
+from app.language import Language, parse_accept_language
+
+
+def get_language(accept_language: Annotated[str | None, Header()] = None) -> Language:
+    """The language the client asks for (Accept-Language); English by default."""
+    return parse_accept_language(accept_language)
+
+
+RequestLanguage = Annotated[Language, Depends(get_language)]
 
 
 def get_copilot(request: Request) -> Copilot:
